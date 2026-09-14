@@ -690,6 +690,7 @@ export async function muxVideoWithAudioAndSubtitles(
   subtitlePath: string | undefined,
   outputPath: string,
   sfxCues: SfxCue[] = [],
+  sourceAudioVolume = 0.8,
 ): Promise<void> {
   if (!fs.existsSync(videoPath)) {
     throw new Error(`videoPath가 없습니다: ${videoPath}`);
@@ -726,7 +727,8 @@ export async function muxVideoWithAudioAndSubtitles(
 
   const sfxInputArgs = validSfxCues.flatMap((cue) => ["-i", cue.filePath]);
   const filterParts = [
-    `[0:a]volume=0.8[a0]`,
+    // 원본 소리를 끌 때도 입력 개수를 유지해야 amix 볼륨 정규화로 나레이션 크기가 달라지지 않는다.
+    `[0:a]volume=${sourceAudioVolume}[a0]`,
     `[1:a]volume=2.6,apad,atrim=0:${outputDuration}[a1]`,
   ];
   const amixInputs = ["[a0]", "[a1]"];

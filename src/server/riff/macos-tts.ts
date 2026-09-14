@@ -4,6 +4,9 @@ import path from "path";
 import { SubtitleItem } from "./types";
 
 const DEFAULT_TARGET_AUDIO_DURATION = 19.5;
+// 나레이션을 영상 길이에 맞출 때 허용하는 최대 배속.
+// 이보다 빨라지면 알아듣기 어려우므로 상한까지만 올리고, 넘치는 뒷부분은 영상 끝에서 잘린다.
+const MAX_TTS_SPEED = 1.6;
 // ElevenLabs 설정
 const ELEVENLABS_API_KEY = process.env.ELEVENLABS_API_KEY;
 const ELEVENLABS_VOICE_ID =
@@ -504,10 +507,21 @@ export async function makeTtsWav(
 
   const duration = await probeAudioDuration(rawWavPath);
 
-  // 3. 목표 시간보다 길 경우 배속 조절
+  // 3. 목표 시간보다 길 경우 배속 조절 (최대 MAX_TTS_SPEED)
   if (duration > targetAudioDuration) {
-    const speed = duration / targetAudioDuration;
+    const requiredSpeed = duration / targetAudioDuration;
+    const speed = Math.min(requiredSpeed, MAX_TTS_SPEED);
     const atempo = buildAtempoFilter(speed);
+
+    console.log(
+      `[TTS] raw=${duration.toFixed(2)}s target=${targetAudioDuration.toFixed(2)}s required=${requiredSpeed.toFixed(2)}x applied=${speed.toFixed(2)}x`,
+    );
+
+    if (requiredSpeed > MAX_TTS_SPEED) {
+      console.warn(
+        `[TTS] 배속 상한 ${MAX_TTS_SPEED}x 적용: 나레이션 ${(duration / speed - targetAudioDuration).toFixed(2)}s가 영상 길이를 넘어 잘립니다.`,
+      );
+    }
 
     await run("ffmpeg", [
       "-y",

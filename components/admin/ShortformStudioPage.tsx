@@ -18,6 +18,17 @@ import {
 } from "lucide-react";
 import Lottie from "lottie-react";
 import { useState } from "react";
+import { THUMBNAIL_FONTS, getThumbnailFont } from "@/lib/thumbnail-fonts";
+import {
+  ADDRESS_DISPLAY_OPTIONS,
+  SFX_OPTIONS,
+  SOURCE_AUDIO_OPTIONS,
+  CONTENT_TYPES,
+  formatAddressTitle,
+  getAddressDisplay,
+  getToggle,
+  getContentType,
+} from "@/lib/shortform-options";
 import {
   ResumeFrom,
   STAGE_LABELS,
@@ -59,6 +70,113 @@ function Field({
         className="h-10 w-full rounded-[12px] border border-[#ededed] bg-white px-3 text-[13px] text-[#111] outline-none transition placeholder:text-[#c2c2c2] focus:border-[#ffcfb0] focus:bg-[#fffaf6]"
       />
     </label>
+  );
+}
+
+function SelectField({
+  label,
+  value,
+  options,
+  onChange,
+  hint,
+}: {
+  label: string;
+  value: string;
+  options: ReadonlyArray<{ id: string; label: string }>;
+  onChange: (value: string) => void;
+  hint?: string;
+}) {
+  return (
+    <label className="block">
+      <span className="mb-1.5 block text-[11px] font-medium text-[#777]">
+        {label}
+      </span>
+      <select
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        className="h-10 w-full rounded-[12px] border border-[#ededed] bg-white px-3 text-[13px] text-[#111] outline-none transition focus:border-[#ffcfb0] focus:bg-[#fffaf6]"
+      >
+        {options.map((option) => (
+          <option key={option.id} value={option.id}>
+            {option.label}
+          </option>
+        ))}
+      </select>
+      {hint ? (
+        <span className="mt-1.5 block text-[11px] leading-5 text-[#999]">
+          {hint}
+        </span>
+      ) : null}
+    </label>
+  );
+}
+
+function getAddressTitleHint(address: string, display?: string) {
+  const mode = getAddressDisplay(display);
+
+  if (mode === "none") {
+    return "영상 상단 제목·나레이션·캡션에 주소를 넣지 않아요.";
+  }
+
+  if (!address.trim()) {
+    return "주소를 입력하면 영상 상단 제목에 들어가요.";
+  }
+
+  return `영상 상단 제목: ${formatAddressTitle(address, mode)}`;
+}
+
+const thumbnailFontFaces = THUMBNAIL_FONTS.map(
+  (font) =>
+    `@font-face{font-family:"thumb-${font.id}";src:url("/fonts/${font.file}");font-display:swap;}`,
+).join("");
+
+function ThumbnailFontSelect({
+  value,
+  previewText,
+  onChange,
+}: {
+  value?: string;
+  previewText: string;
+  onChange: (value: string) => void;
+}) {
+  const font = getThumbnailFont(value);
+  const [line1, ...rest] = previewText
+    .split(/\r?\n|\||\//)
+    .map((token) => token.trim())
+    .filter(Boolean);
+
+  return (
+    <div>
+      <style>{thumbnailFontFaces}</style>
+      <label className="block">
+        <span className="mb-1.5 block text-[11px] font-medium text-[#777]">
+          썸네일 폰트
+        </span>
+        <select
+          value={font.id}
+          onChange={(event) => onChange(event.target.value)}
+          className="h-10 w-full rounded-[12px] border border-[#ededed] bg-white px-3 text-[13px] text-[#111] outline-none transition focus:border-[#ffcfb0] focus:bg-[#fffaf6]"
+        >
+          {THUMBNAIL_FONTS.map((option) => (
+            <option key={option.id} value={option.id}>
+              {option.label}
+            </option>
+          ))}
+        </select>
+      </label>
+      <div
+        className="mt-2 rounded-[12px] bg-[#2b2b2b] px-3 py-2.5 leading-tight text-white"
+        style={{
+          fontFamily: `"thumb-${font.id}", sans-serif`,
+          textShadow: "0 0 2px #000, 0 0 2px #000, 1px 1px 2px rgba(0,0,0,0.35)",
+        }}
+      >
+        <div className="text-[17px]">{line1 || "커피 맛 미쳤다"}</div>
+        <div className="text-[20px]">
+          {rest.length > 0 ? rest.join(" ") : line1 ? "" : "+티라미수"}
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -278,13 +396,29 @@ export default function ShortformStudioPage() {
       <div className="mx-auto w-full max-w-[1440px] xl:h-full xl:max-w-none">
         <div className="grid gap-3 xl:h-full xl:grid-cols-[315px_minmax(0,2fr)_minmax(0,1fr)]">
           <div className="grid min-h-0 gap-3 xl:h-full xl:grid-rows-[auto_minmax(0,1fr)]">
-            <Panel title="매장 정보">
+            <Panel title="영상 정보">
               <div className="grid gap-3">
+                <SelectField
+                  label="영상 종류"
+                  value={getContentType(storeInfo.contentType).id}
+                  options={CONTENT_TYPES}
+                  onChange={(value) => updateStoreField("contentType", value)}
+                />
                 <Field
                   label="주소"
                   value={storeInfo.address}
-                  placeholder="예: 서울 성수동"
+                  placeholder="예: 서울 노원구 상계동"
                   onChange={(value) => updateStoreField("address", value)}
+                />
+                <SelectField
+                  label="주소 표시"
+                  value={getAddressDisplay(storeInfo.addressDisplay)}
+                  options={ADDRESS_DISPLAY_OPTIONS}
+                  onChange={(value) => updateStoreField("addressDisplay", value)}
+                  hint={getAddressTitleHint(
+                    storeInfo.address,
+                    storeInfo.addressDisplay,
+                  )}
                 />
                 <Field
                   label="부제"
@@ -295,7 +429,7 @@ export default function ShortformStudioPage() {
                 <Field
                   label="특장점"
                   value={storeInfo.strengths}
-                  placeholder="메뉴, 분위기, 강점"
+                  placeholder={getContentType(storeInfo.contentType).placeholder}
                   onChange={(value) => updateStoreField("strengths", value)}
                 />
                 <Field
@@ -306,6 +440,11 @@ export default function ShortformStudioPage() {
                     updateStoreField("thumbnailTitle", value)
                   }
                 />
+                <ThumbnailFontSelect
+                  value={storeInfo.thumbnailFont}
+                  previewText={storeInfo.thumbnailTitle || ""}
+                  onChange={(value) => updateStoreField("thumbnailFont", value)}
+                />
               </div>
             </Panel>
 
@@ -314,6 +453,19 @@ export default function ShortformStudioPage() {
               className="studio-scroll flex min-h-0 flex-col xl:overflow-y-auto"
             >
               <div className="flex min-h-0 flex-1 flex-col gap-3">
+                <SelectField
+                  label="원본 소리"
+                  value={getToggle(storeInfo.sourceAudio)}
+                  options={SOURCE_AUDIO_OPTIONS}
+                  onChange={(value) => updateStoreField("sourceAudio", value)}
+                  hint="업로드한 영상에 녹음된 현장음·말소리예요. 나레이션은 항상 들어가요."
+                />
+                <SelectField
+                  label="효과음"
+                  value={getToggle(storeInfo.sfx)}
+                  options={SFX_OPTIONS}
+                  onChange={(value) => updateStoreField("sfx", value)}
+                />
                 <div>
                   <div className="mb-1.5 text-[11px] font-medium text-[#777]">
                     시작 위치

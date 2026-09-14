@@ -27,6 +27,11 @@ export interface StoreInfo {
   subtitle?: string;
   strengths?: string;
   thumbnailTitle?: string;
+  thumbnailFont?: string;
+  contentType?: string;
+  addressDisplay?: string;
+  sourceAudio?: string;
+  sfx?: string;
 }
 
 export interface Segment {

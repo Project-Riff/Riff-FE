@@ -20,7 +20,12 @@ import { buildSfxCues } from "./sfx";
 import { writeSrtFile } from "./srt";
 import { generateInstagramCaption } from "./instagram-caption";
 import { generateThumbnail } from "./thumbnail";
-import { AnalysisResult, ResumeFrom } from "./types";
+import { AnalysisResult, ResumeFrom, StoreInfo } from "./types";
+import {
+  getAddressDisplay,
+  getToggle,
+  isRestaurantContent,
+} from "@/lib/shortform-options";
 
 function errorMessage(error: unknown) {
   if (error instanceof Error) return error.message;
@@ -180,13 +185,15 @@ function assertAnalysis(analysis: AnalysisResult) {
 
 function createAnalysisSkeleton(
   segments: AnalysisResult["segments"],
-  storeInfo?: { address?: string; subtitle?: string },
+  storeInfo?: StoreInfo,
 ): AnalysisResult {
   return {
     title: "맛집 숏폼",
     heroTitle: storeInfo?.address?.trim()
-      ? deriveRegionTitle(storeInfo.address)
-      : "맛집",
+      ? deriveRegionTitle(storeInfo.address, storeInfo.addressDisplay)
+      : isRestaurantContent(storeInfo?.contentType)
+        ? "맛집"
+        : "",
     heroSubtitle: storeInfo?.subtitle?.trim() || "",
     mood: "energetic",
     narration: "",
@@ -489,8 +496,15 @@ export async function runRealPipeline(jobId: string) {
       console.log(`[Pipeline] body 이후 script 생성 완료 path=${paths.analysisPath}`);
     }
 
-    if (resumeFrom === "title" && job.storeInfo?.address?.trim()) {
-      analysis.heroTitle = deriveRegionTitle(job.storeInfo.address);
+    if (
+      resumeFrom === "title" &&
+      (job.storeInfo?.address?.trim() ||
+        getAddressDisplay(job.storeInfo?.addressDisplay) === "none")
+    ) {
+      analysis.heroTitle = deriveRegionTitle(
+        job.storeInfo?.address,
+        job.storeInfo?.addressDisplay,
+      );
       fs.writeFileSync(
         paths.analysisPath,
         JSON.stringify(analysis, null, 2),
@@ -617,8 +631,11 @@ export async function runRealPipeline(jobId: string) {
 
     await pushJobLog(jobId, "rendering", 96, "디자인 오버레이 렌더링");
 
+    // 주소 사용 안 함이면 상단 큰 제목을 비운다.
     const overlayTitle =
-      analysis.heroTitle?.trim() || analysis.title || "맛집 숏폼";
+      getAddressDisplay(job.storeInfo?.addressDisplay) === "none"
+        ? ""
+        : analysis.heroTitle?.trim() || analysis.title || "맛집 숏폼";
     const overlaySubtitle =
       job.storeInfo?.subtitle?.trim() ||
       analysis.heroSubtitle?.trim() ||
@@ -678,12 +695,16 @@ export async function runRealPipeline(jobId: string) {
       },
     });
 
+    const keepSourceAudio = getToggle(job.storeInfo?.sourceAudio) === "on";
+    const keepSfx = getToggle(job.storeInfo?.sfx) === "on";
+
     await muxVideoWithAudioAndSubtitles(
       paths.overlayPath,
       paths.ttsPath,
       undefined,
       paths.finalPath,
-      sfxCues,
+      keepSfx ? sfxCues : [],
+      keepSourceAudio ? 0.8 : 0,
     );
 
     const finalMeta = await probeVideo(paths.finalPath);

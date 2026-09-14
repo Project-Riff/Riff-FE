@@ -42,6 +42,11 @@ export function readStoreInfo(src: unknown): StoreInfo | undefined {
     subtitle: get("subtitle"),
     strengths: get("strengths"),
     thumbnailTitle: get("thumbnailTitle"),
+    thumbnailFont: get("thumbnailFont"),
+    contentType: get("contentType"),
+    addressDisplay: get("addressDisplay"),
+    sourceAudio: get("sourceAudio"),
+    sfx: get("sfx"),
   };
 
   return Object.values(info).some(Boolean) ? info : undefined;

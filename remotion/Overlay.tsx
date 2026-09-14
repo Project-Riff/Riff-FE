@@ -55,8 +55,17 @@ function getLetterOffsets(text: string) {
 
 function getHangulLetterOffsets(text: string) {
   const gap = text.length <= 3 ? 94 : text.length <= 5 ? 82 : 72;
-  const start = -((text.length - 1) * gap) / 2;
-  return Array.from({ length: text.length }, (_, index) => start + index * gap);
+  // 공백(예: "노원구 상계동")은 글자 한 칸의 절반만 띄운다.
+  const steps = Array.from(text).map((letter) => (letter === " " ? gap * 0.5 : gap));
+  const offsets: number[] = [];
+  let x = 0;
+  for (let index = 0; index < steps.length; index += 1) {
+    offsets.push(x);
+    if (index < steps.length - 1) {
+      x += (steps[index] + steps[index + 1]) / 2;
+    }
+  }
+  return offsets.map((offset) => offset - x / 2);
 }
 
 const SeoulLetters: React.FC<{ title: string }> = ({ title }) => {
@@ -142,7 +151,11 @@ const SeoulLetters: React.FC<{ title: string }> = ({ title }) => {
 export const OverlayVideo: React.FC = () => {
   const frame = useCurrentFrame();
   const { width, height, fps } = useVideoConfig();
-  const title = normalizeDisplayTitle(input.heroTitle?.trim() || "Seoul");
+  // heroTitle이 빈 문자열이면(주소 사용 안 함) 상단 큰 제목을 숨긴다.
+  const title =
+    input.heroTitle === undefined
+      ? normalizeDisplayTitle("Seoul")
+      : normalizeDisplayTitle(input.heroTitle);
   const subtitle = input.heroSubtitle?.trim() || "";
   const infoSubtitles = input.infoSubtitles ?? [];
   const videoSrc = input.videoSrc?.startsWith("/")
@@ -222,7 +235,7 @@ export const OverlayVideo: React.FC = () => {
           filter: "drop-shadow(0 3px 10px rgba(0,0,0,0.18))",
         }}
       />
-      <SeoulLetters title={title} />
+      {title ? <SeoulLetters title={title} /> : null}
       {subtitle ? (
         <div
           style={{

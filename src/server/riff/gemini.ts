@@ -10,6 +10,13 @@ import {
   SubtitleItem,
 } from "./types";
 import { ensureJobDirs } from "./local-paths";
+import {
+  formatAddressTitle,
+  getAddressDisplay,
+  getContentAddress,
+  getContentType,
+  isRestaurantContent,
+} from "@/lib/shortform-options";
 
 type GeminiFileLike = {
   name?: string;
@@ -127,20 +134,28 @@ const MIN_SUBTITLE_CHUNKS = 5;
 const MAX_SUBTITLE_TEXT_LENGTH = 24;
 
 function loadPrompt(promptFileName: string, storeInfo?: StoreInfo) {
-  const filePath = path.join(process.cwd(), "src/prompts", promptFileName);
+  const contentType = getContentType(storeInfo?.contentType);
+  const isRestaurant = contentType.id === "restaurant";
+  // 음식점·카페가 아니면 범용 프롬프트(<name>-general.txt)를 사용한다.
+  const resolvedFileName = isRestaurant
+    ? promptFileName
+    : promptFileName.replace(/\.txt$/, "-general.txt");
+  const filePath = path.join(process.cwd(), "src/prompts", resolvedFileName);
   const basePrompt = fs.readFileSync(filePath, "utf-8");
+  const address = getContentAddress(storeInfo);
 
-  const contextLines = [
-    storeInfo?.address ? `- 주소: ${storeInfo.address}` : "",
-    storeInfo?.subtitle ? `- 부제 참고 문구: ${storeInfo.subtitle}` : "",
-    storeInfo?.strengths ? `- 가게 특장점: ${storeInfo.strengths}` : "",
-  ].filter(Boolean);
+  if (isRestaurant) {
+    const contextLines = [
+      address ? `- 주소: ${address}` : "",
+      storeInfo?.subtitle ? `- 부제 참고 문구: ${storeInfo.subtitle}` : "",
+      storeInfo?.strengths ? `- 가게 특장점: ${storeInfo.strengths}` : "",
+    ].filter(Boolean);
 
-  if (contextLines.length === 0) {
-    return basePrompt;
-  }
+    if (contextLines.length === 0) {
+      return basePrompt;
+    }
 
-  return `${basePrompt}
+    return `${basePrompt}
 
 ### 🏪 매장 정보 (입력 컨텍스트):
 
@@ -151,13 +166,44 @@ ${contextLines.join("\n")}
 - 주소와 가게 특장점을 우선적으로 반영하세요.
 - 입력된 부제가 있으면 우선 참고하세요.
 `;
+  }
+
+  const contextLines = [
+    `- 영상 종류: ${contentType.label}`,
+    `- 영상 종류 설명: ${contentType.hint}`,
+    address ? `- 주소/장소: ${address}` : "",
+    storeInfo?.subtitle ? `- 부제 참고 문구: ${storeInfo.subtitle}` : "",
+    storeInfo?.strengths ? `- 강조할 점: ${storeInfo.strengths}` : "",
+  ].filter(Boolean);
+
+  return `${basePrompt}
+
+### 📝 영상 정보 (입력 컨텍스트):
+
+${contextLines.join("\n")}
+
+[추가 규칙]
+- 위 영상 종류와 설명을 기준으로 이 영상에서 무엇이 핵심 장면인지 판단하세요.
+- 강조할 점이 입력되어 있으면 우선적으로 반영하세요.
+- 입력된 부제가 있으면 우선 참고하세요.
+`;
 }
 
-function buildSceneChunkPrompt(chunks: SceneChunk[]) {
+function buildSceneChunkPrompt(chunks: SceneChunk[], storeInfo?: StoreInfo) {
   if (chunks.length === 0) {
     return "";
   }
 
+  if (!isRestaurantContent(storeInfo?.contentType)) {
+    return buildSceneChunkPromptText(chunks)
+      .replace(/food_hook/g, "hook")
+      .replace(/food_detail/g, "detail");
+  }
+
+  return buildSceneChunkPromptText(chunks);
+}
+
+function buildSceneChunkPromptText(chunks: SceneChunk[]) {
   const lines = chunks.map(
     (chunk) =>
       `- ${chunk.id}: ${chunk.start.toFixed(1)}~${chunk.end.toFixed(1)} (${chunk.duration.toFixed(1)}초)`,
@@ -348,39 +394,8 @@ function pickField(text: string, labels: string[]) {
   return "";
 }
 
-export function deriveRegionTitle(address?: string) {
-  if (!address) {
-    return "";
-  }
-
-  const normalized = address.trim();
-  const mapping: Array<[RegExp, string]> = [
-    [/^서울(?:특별시|시)?/, "서울"],
-    [/^부산(?:광역시|시)?/, "부산"],
-    [/^대구(?:광역시|시)?/, "대구"],
-    [/^인천(?:광역시|시)?/, "인천"],
-    [/^광주(?:광역시|시)?/, "광주"],
-    [/^대전(?:광역시|시)?/, "대전"],
-    [/^울산(?:광역시|시)?/, "울산"],
-    [/^세종(?:특별자치시|시)?/, "세종"],
-    [/^제주(?:특별자치도|도)?/, "제주"],
-    [/^경기(?:도)?/, "경기"],
-    [/^강원(?:특별자치도|도)?/, "강원"],
-    [/^충북|^충청북도/, "충북"],
-    [/^충남|^충청남도/, "충남"],
-    [/^전북|^전라북도|^전북특별자치도/, "전북"],
-    [/^전남|^전라남도/, "전남"],
-    [/^경북|^경상북도/, "경북"],
-    [/^경남|^경상남도/, "경남"],
-  ];
-
-  for (const [pattern, value] of mapping) {
-    if (pattern.test(normalized)) {
-      return value;
-    }
-  }
-
-  return normalized.split(/\s+/)[0] ?? "";
+export function deriveRegionTitle(address?: string, addressDisplay?: string) {
+  return formatAddressTitle(address, addressDisplay);
 }
 
 type ParsedCutRow = {
@@ -421,7 +436,8 @@ type CutParseIssue = {
     | "missing_columns"
     | "time_parse_failed"
     | "invalid_range"
-    | "invalid_type";
+    | "invalid_type"
+    | "type_remapped";
 };
 
 type CutSelectionResult = {
@@ -472,7 +488,39 @@ const ALLOWED_SHOT_TYPES: AnalysisShotType[] = [
 
 function parseShotType(value: string): AnalysisShotType | null {
   const normalized = cleanScript(value).toLowerCase();
+  // 범용 프롬프트는 hook/detail 이름을 사용한다.
+  const alias = SHOT_TYPE_ALIASES[normalized];
+  if (alias) return alias;
   return ALLOWED_SHOT_TYPES.find((type) => type === normalized) ?? null;
+}
+
+const SHOT_TYPE_ALIASES: Record<string, AnalysisShotType> = {
+  hook: "food_hook",
+  detail: "food_detail",
+};
+
+// Gemini가 정해진 5개 외의 타입(예: action_hook, match_action)을 지어내면
+// 후보를 버리지 않고 이름에서 가장 가까운 타입으로 매핑한다.
+function remapUnknownShotType(value: string): AnalysisShotType | null {
+  const normalized = cleanScript(value).toLowerCase();
+  if (!normalized || normalized === "-") return null;
+
+  const tokens = normalized.split(/[^a-z0-9가-힣]+/).filter(Boolean);
+  const has = (words: string[]) =>
+    tokens.some((token) => words.some((word) => token.startsWith(word)));
+
+  if (has(["hook", "intro", "opening", "훅", "도입"])) return "food_hook";
+  if (has(["ending", "end", "outro", "closing", "finish", "cta", "마감", "엔딩"])) {
+    return "ending";
+  }
+  if (has(["location", "exterior", "outside", "signage", "street", "entrance", "외관", "간판", "전경", "위치"])) {
+    return "location";
+  }
+  if (has(["interior", "inside", "atmosphere", "mood", "space", "venue", "내부", "분위기", "인테리어", "공간"])) {
+    return "interior";
+  }
+
+  return "food_detail";
 }
 
 function parseTenPointScore(
@@ -505,6 +553,10 @@ function parseFoodDetailRole(value: string | undefined): FoodDetailRole | undefi
   ) {
     return normalized;
   }
+
+  // 범용 프롬프트의 역할 이름
+  if (normalized === "reaction") return "eating";
+  if (normalized === "overview") return "display";
 
   return undefined;
 }
@@ -1615,7 +1667,8 @@ function parseCutsTable(text: string, videoDuration?: number): CutSelectionResul
 
     try {
       const { start, end } = parseTimeRange(cols[0]);
-      const shotType = parseShotType(cols[1] ?? "");
+      const exactShotType = parseShotType(cols[1] ?? "");
+      const shotType = exactShotType ?? remapUnknownShotType(cols[1] ?? "");
       const visual = cols[2] ?? "";
 
       if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) {
@@ -1632,6 +1685,13 @@ function parseCutsTable(text: string, videoDuration?: number): CutSelectionResul
           reason: "invalid_type",
         });
         continue;
+      }
+
+      if (!exactShotType) {
+        parseIssues.push({
+          line: rows[i],
+          reason: "type_remapped",
+        });
       }
 
       const hasExplicitDetailRoleColumn = cols.length >= 7;
@@ -1825,17 +1885,20 @@ function parseScriptResult(
   segments: AnalysisSegment[],
   storeInfo?: StoreInfo,
 ): AnalysisResult {
+  const addressDisplay = getAddressDisplay(storeInfo?.addressDisplay);
   const heroTitle =
-    deriveRegionTitle(storeInfo?.address) ||
-    pickField(text, ["제목", "heroTitle", "title"]) ||
-    "맛집 숏폼";
+    addressDisplay === "none"
+      ? ""
+      : deriveRegionTitle(storeInfo?.address, addressDisplay) ||
+        pickField(text, ["제목", "heroTitle", "title"]) ||
+        (isRestaurantContent(storeInfo?.contentType) ? "맛집 숏폼" : "");
   const heroSubtitle =
     storeInfo?.subtitle?.trim() ||
     pickField(text, ["부제목", "heroSubtitle", "subtitle"]) ||
     undefined;
   const narration =
     pickField(text, ["내레이션", "narration", "스크립트", "대본"]) ||
-    [storeInfo?.address, storeInfo?.strengths]
+    [getContentAddress(storeInfo), storeInfo?.strengths]
       .filter(Boolean)
       .join(". ");
   const subtitleChunkRaw = pickField(text, [
@@ -1850,7 +1913,7 @@ function parseScriptResult(
       ? normalizeSubtitleChunks(requestedSubtitleChunks, [
         heroSubtitle ?? "",
         narration,
-        storeInfo?.address ?? "",
+        getContentAddress(storeInfo),
         storeInfo?.strengths ?? "",
       ])
       : buildFallbackSubtitleChunks(narration, heroSubtitle);
@@ -1911,7 +1974,7 @@ async function requestCutsWithGemini(
   videoDuration?: number,
   sceneChunks: SceneChunk[] = [],
 ) {
-  const prompt = `${loadPrompt("shortform-cuts.txt", storeInfo)}${buildSceneChunkPrompt(sceneChunks)}`;
+  const prompt = `${loadPrompt("shortform-cuts.txt", storeInfo)}${buildSceneChunkPrompt(sceneChunks, storeInfo)}`;
   const uploaded = await uploadVideoAndWaitUntilActive(ai, videoPath);
 
   console.log("[Gemini] 컷 분석 요청");
@@ -1988,7 +2051,7 @@ function buildCutSummary(segments: AnalysisSegment[]) {
     .join("\n");
 }
 
-function buildScriptGroundingRules(segments: AnalysisSegment[]) {
+function buildScriptGroundingRules(segments: AnalysisSegment[], storeInfo?: StoreInfo) {
   const orderedHints = segments
     .map((segment, index) => {
       const ordinal = index + 1;
@@ -2002,7 +2065,7 @@ function buildScriptGroundingRules(segments: AnalysisSegment[]) {
 - 초반 문장은 초반 컷을, 후반 문장은 후반 컷을 근거로 써야 합니다.
 - 한 문장은 가능하면 바로 인접한 1~2개 컷만 근거로 삼으세요.
 - 선택된 컷에 없는 포인트를 대본 핵심 문장으로 쓰지 마세요.
-- 대본은 "좋은 맛집 소개문"보다 "이 컷 순서에 맞는 말"이어야 합니다.
+- 대본은 "좋은 ${isRestaurantContent(storeInfo?.contentType) ? "맛집 " : ""}소개문"보다 "이 컷 순서에 맞는 말"이어야 합니다.
 
 ### 🎬 컷 순서 기준
 
@@ -2016,7 +2079,7 @@ async function requestScriptWithGemini(
 ) {
   const prompt = loadPrompt("shortform-script.txt", storeInfo);
   const cutSummary = buildCutSummary(segments);
-  const groundingRules = buildScriptGroundingRules(segments);
+  const groundingRules = buildScriptGroundingRules(segments, storeInfo);
 
   console.log("[Gemini] 대본 생성 요청");
 

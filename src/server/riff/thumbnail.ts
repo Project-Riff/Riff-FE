@@ -5,6 +5,8 @@ import { GoogleGenAI } from "@google/genai";
 import { probeVideo } from "./ffmpeg";
 import { getJob, patchJob, pushJobLog } from "./job-store";
 import { ensureJobDirs } from "./local-paths";
+import { getThumbnailFont } from "@/lib/thumbnail-fonts";
+import { getContentAddress, getContentType } from "@/lib/shortform-options";
 
 function runCommand(command: string, args: string[]) {
   return new Promise<void>((resolve, reject) => {
@@ -167,16 +169,25 @@ export async function generateThumbnail(jobId: string): Promise<string> {
       }
     }
 
+    const contentType = getContentType(job.storeInfo?.contentType);
+    const isRestaurant = contentType.id === "restaurant";
+    const titleLine2Rule = isRestaurant
+      ? `* title_line2: The name of the food/menu. If a notable secondary or signature dessert/side is highlighted alongside a main drink/dish, prefix it with "+" (e.g. "+단호박 크림뷔렐레", "+티라미수"). For solo main dishes, no prefix needed ("참치회", "북경오리", "베이커리 카페"). MUST be under 10 characters total.`
+      : `* title_line2: The key subject of the video in Korean — e.g. the service, product name, event/match name, activity or place ("주짓수 결승전", "원데이 클래스", "무선 청소기", "제주 오름"). MUST be under 10 characters total.`;
+    const titleLine1Examples = isRestaurant
+      ? `(e.g. "커피 맛 미쳤다", "진짜 분위기 미친", "10년 단골인", "줄서서 먹는")`
+      : `(e.g. "소름 돋은 역전승", "진짜 분위기 미친", "이건 사야 돼", "인생샷 건진")`;
+
     const promptText = `
-You are analyzing 5 candidate frames extracted from a restaurant shortform video.
-Your task is to:
-1. For EACH of the 5 frames (index 0-4), detect the main food/dish (or hero subject if no food) and provide a tight crop bounding box [ymin, xmin, ymax, xmax] (normalized between 0.0 and 1.0) so the subject fills the 9:16 thumbnail. Return one crop per frame.
+You are analyzing 5 candidate frames extracted from a ${isRestaurant ? "restaurant" : `"${contentType.label}"`} shortform video.
+${isRestaurant ? "" : `Video type context: ${contentType.hint}\n`}Your task is to:
+1. For EACH of the 5 frames (index 0-4), detect the ${isRestaurant ? "main food/dish (or hero subject if no food)" : "main hero subject (person in action, product, result, or most striking element)"} and provide a tight crop bounding box [ymin, xmin, ymax, xmax] (normalized between 0.0 and 1.0) so the subject fills the 9:16 thumbnail. Return one crop per frame.
 2. Pick preferred_index (0-4): the frame that would be the most appealing thumbnail. This is just a default suggestion — the user will see all 5 and choose.
 3. Generate or format the title for the thumbnail (the SAME title applies to all 5 candidates):
    - User-provided title context: "${userTitle}"
    - Pre-parsed Line 1: "${userTitleLine1}"
    - Pre-parsed Line 2: "${userTitleLine2}"
-   - Address: "${job.storeInfo?.address || ""}"
+   - Address: "${getContentAddress(job.storeInfo)}"
    - Subtitle: "${job.storeInfo?.subtitle || ""}"
    - Narration: "${job.analysis?.narration || ""}"
 
@@ -185,8 +196,8 @@ Your task is to:
      * If Pre-parsed Line 1 and Pre-parsed Line 2 are both extracted, keep them exactly as is (just clean them).
      * If only Line 1 exists, split it into two logical, aesthetically pleasing lines.
    - If User-provided title context is empty, generate a catchy, high-impact Korean title for the thumbnail consisting of two lines:
-     * title_line1: A catchy hook/description (e.g. "커피 맛 미쳤다", "진짜 분위기 미친", "10년 단골인", "줄서서 먹는"). MUST be under 11 characters.
-     * title_line2: The name of the food/menu. If a notable secondary or signature dessert/side is highlighted alongside a main drink/dish, prefix it with "+" (e.g. "+단호박 크림뷔렐레", "+티라미수"). For solo main dishes, no prefix needed ("참치회", "북경오리", "베이커리 카페"). MUST be under 10 characters total.
+     * title_line1: A catchy hook/description ${titleLine1Examples}. MUST be under 11 characters.
+     ${titleLine2Rule}
 
 Return the result strictly conforming to the requested JSON schema.
 `;
@@ -246,7 +257,7 @@ Return the result strictly conforming to the requested JSON schema.
         title_line2: {
           type: "STRING",
           description:
-            "The name of the food or main dish for the second line of the title (max 12 chars).",
+            "The key subject (food/menu, product, event, activity) for the second line of the title (max 12 chars).",
         },
       },
       required: [
@@ -306,12 +317,9 @@ Return the result strictly conforming to the requested JSON schema.
     const W = 1080;
     const H = 1920;
 
-    const fontPath = path.join(
-      process.cwd(),
-      "public",
-      "fonts",
-      "Pretendard-SemiBold.otf",
-    );
+    const font = getThumbnailFont(job.storeInfo?.thumbnailFont);
+    const fontPath = path.join(process.cwd(), "public", "fonts", font.file);
+    console.log(`[Thumbnail] font=${font.id}`);
     const escapedFontPath = escapePathForFfmpeg(fontPath);
     const escapedLine1 = escapeTextForFfmpeg(result.title_line1);
     const escapedLine2 = escapeTextForFfmpeg(result.title_line2);

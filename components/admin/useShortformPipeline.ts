@@ -1,12 +1,22 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { DEFAULT_THUMBNAIL_FONT_ID } from "@/lib/thumbnail-fonts";
+import {
+  DEFAULT_ADDRESS_DISPLAY_ID,
+  DEFAULT_CONTENT_TYPE_ID,
+} from "@/lib/shortform-options";
 
 export type StoreInfo = {
   address: string;
   subtitle: string;
   strengths: string;
   thumbnailTitle?: string;
+  thumbnailFont?: string;
+  contentType?: string;
+  addressDisplay?: string;
+  sourceAudio?: string;
+  sfx?: string;
 };
 
 export type SubtitleItem = {
@@ -181,6 +191,11 @@ export function useShortformPipeline() {
     subtitle: "",
     strengths: "",
     thumbnailTitle: "",
+    thumbnailFont: DEFAULT_THUMBNAIL_FONT_ID,
+    contentType: DEFAULT_CONTENT_TYPE_ID,
+    addressDisplay: DEFAULT_ADDRESS_DISPLAY_ID,
+    sourceAudio: "on",
+    sfx: "on",
   });
 
   const progress = job?.progress ?? 0;

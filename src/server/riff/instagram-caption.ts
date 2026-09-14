@@ -1,5 +1,7 @@
 import { GoogleGenAI } from "@google/genai";
 import { getJob, patchJob, pushJobLog } from "./job-store";
+import { getContentAddress, getContentType } from "@/lib/shortform-options";
+import type { Job } from "./types";
 
 export async function generateInstagramCaption(jobId: string): Promise<string> {
   console.log(`[InstagramCaption] Starting for job=${jobId}`);
@@ -35,13 +37,15 @@ async function runInstagramCaption(jobId: string): Promise<string> {
 
   const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
 
-  const menuName = job.artifacts?.menuName?.trim() || "맛집";
-  const address = job.storeInfo?.address?.trim() || "";
+  const isRestaurant = getContentType(job.storeInfo?.contentType).id === "restaurant";
+  const menuName = job.artifacts?.menuName?.trim() || (isRestaurant ? "맛집" : "");
+  const address = getContentAddress(job.storeInfo);
   const subtitle = job.storeInfo?.subtitle?.trim() || "";
   const strengths = job.storeInfo?.strengths?.trim() || "";
   const narration = job.analysis?.narration?.trim() || "";
 
-  const promptText = `
+  const promptText = isRestaurant
+    ? `
 당신은 한국의 맛집 인스타그램 인플루언서입니다. 아래 매장 정보와 영상 내레이션을 바탕으로, 예시 포맷과 똑같은 톤·구조·이모지 사용으로 인스타그램 본문을 작성하세요.
 
 [매장 정보]
@@ -91,7 +95,8 @@ ${narration || "(없음)"}
 - 주소·영업시간 줄은 반드시 "(상세 주소 입력)", "(영업 시간 및 휴무일)" placeholder 그대로 출력. 실제 주소/시간을 채우지 말 것.
 - 마지막 해시태그 줄은 8~10개. 메뉴/카테고리/지역 조합. 지역 해시태그는 주소에서 시·구·동을 뽑아 "#XX구${menuName}", "#XX동${menuName}" 형태로. 주소가 없으면 일반 해시태그만.
 - 출력은 본문 텍스트만. 머리말, 설명, 코드블록, 따옴표 감싸기 금지.
-`;
+`
+    : buildGeneralCaptionPrompt(job, { menuName, address, subtitle, strengths, narration });
 
   let caption = "";
 
@@ -129,4 +134,52 @@ ${narration || "(없음)"}
   await pushJobLog(jobId, "rendering", 99, "인스타그램 본문 생성 완료");
 
   return cleaned;
+}
+
+function buildGeneralCaptionPrompt(
+  job: Job,
+  input: {
+    menuName: string;
+    address: string;
+    subtitle: string;
+    strengths: string;
+    narration: string;
+  },
+) {
+  const contentType = getContentType(job.storeInfo?.contentType);
+  const subjectTag = input.menuName.replace(/\s+/g, "");
+
+  return `
+당신은 한국의 인기 인스타그램 크리에이터입니다. 아래 영상 정보와 영상 내레이션을 바탕으로 인스타그램 본문을 작성하세요.
+
+[영상 정보]
+- 영상 종류: ${contentType.label}
+- 영상 종류 설명: ${contentType.hint}
+- 핵심 주제: ${input.menuName || "(영상 내레이션에서 판단)"}
+- 주소/장소: ${input.address || "(사용 안 함)"}
+- 컨셉/부제: ${input.subtitle || "(미입력)"}
+- 강조할 점: ${input.strengths || "(미입력)"}
+
+[영상 내레이션]
+${input.narration || "(없음)"}
+
+[단락 구조 — 반드시 유지]
+(1) 첫 훅 한 문장 + 캐치프레이즈 한 문장
+(2) "📍#${subjectTag || "핵심주제"}" 한 줄 (핵심 주제를 공백 없이 해시태그로)
+(3) 경험/감정/인상 묘사 단락 (2~3문장)
+(4) 짧은 공감 또는 권유 + CTA 단락 (2문장)
+(5) 분위기나 여운을 묘사하는 단락 (2문장)
+(6) ${input.address ? '"📍(상세 장소 입력)" 한 줄' : "장소 줄은 넣지 말 것"}
+(7) 해시태그 한 줄
+
+[작성 규칙]
+- 단락 사이는 빈 줄로 구분.
+- 한국어 인스타 구어체. 짧은 문장. 친구한테 공유하듯 친근하게. "미쳤다", "소름", "이건 못 참지" 같은 감탄을 적절히 사용.
+- 영상 종류에 맞는 표현을 쓰세요. 영상에 음식이 없다면 맛/먹방 표현을 쓰지 마세요.
+- 이모지 6~10개 적절히 배치 (주제/감정/분위기에 어울리는 것).
+- 선택된 컷과 내레이션에 없는 사실(가격, 날짜, 결과, 이름 등)은 지어내지 마세요.
+- 장소 줄을 넣는 경우 "(상세 장소 입력)" placeholder 그대로 출력. 실제 주소를 채우지 말 것.
+- 마지막 해시태그 줄은 8~10개. 주제/카테고리${input.address ? "/지역" : ""} 조합.${input.address ? " 지역 해시태그는 주소에서 시·구·동을 뽑아 조합." : " 지역 해시태그는 넣지 말 것."}
+- 출력은 본문 텍스트만. 머리말, 설명, 코드블록, 따옴표 감싸기 금지.
+`;
 }
