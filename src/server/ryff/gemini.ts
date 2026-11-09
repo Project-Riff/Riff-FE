@@ -2072,44 +2072,114 @@ function buildScriptGroundingRules(segments: AnalysisSegment[], storeInfo?: Stor
 ${orderedHints}`;
 }
 
+// TTS 원속도는 초당 약 5.4자(공백 제외). 1.1배속 정도까지만 빨라지도록 초당 6자로 분량을 잡는다.
+const NARRATION_CHARS_PER_SECOND = 6;
+const SCRIPT_LENGTH_TOLERANCE = 1.1;
+const MAX_SCRIPT_ATTEMPTS = 3;
+
+export type ScriptLengthOptions = {
+  targetDurationSec?: number;
+  charBudget?: number;
+};
+
+export function countNarrationChars(narration: string) {
+  return narration.replace(/\s/g, "").length;
+}
+
+export function getNarrationCharBudget(targetDurationSec: number) {
+  return Math.max(15, Math.floor(targetDurationSec * NARRATION_CHARS_PER_SECOND));
+}
+
+function buildScriptLengthRules(charBudget: number, targetDurationSec?: number) {
+  const durationText = targetDurationSec
+    ? `영상 길이는 약 ${targetDurationSec.toFixed(1)}초입니다. `
+    : "";
+
+  return `### ⏱️ 분량 제한 (위 분량 규칙보다 우선)
+
+- ${durationText}내레이션은 **공백 제외 ${charBudget}자 이내**로 쓰세요.
+- 이보다 길면 영상이 끝날 때 멘트가 중간에 잘립니다.
+- 분량이 모자라면 문장 수를 줄이세요. 마지막 추천/여운 문장은 반드시 남기세요.`;
+}
+
 async function requestScriptWithGemini(
   ai: GoogleGenAI,
   segments: AnalysisSegment[],
   storeInfo?: StoreInfo,
+  options: ScriptLengthOptions = {},
 ) {
   const prompt = loadPrompt("shortform-script.txt", storeInfo);
   const cutSummary = buildCutSummary(segments);
   const groundingRules = buildScriptGroundingRules(segments, storeInfo);
+  const charBudget =
+    options.charBudget ??
+    (options.targetDurationSec
+      ? getNarrationCharBudget(options.targetDurationSec)
+      : undefined);
+  const lengthRules = charBudget
+    ? `\n${buildScriptLengthRules(charBudget, options.targetDurationSec)}\n`
+    : "";
 
-  console.log("[Gemini] 대본 생성 요청");
+  let shortest: AnalysisResult | undefined;
+  let retryFeedback = "";
 
-  const response = await generateContentWithRetry(ai, [
-    {
-      role: "user",
-      parts: [
-        {
-          text: `${prompt}
+  for (let attempt = 1; attempt <= MAX_SCRIPT_ATTEMPTS; attempt += 1) {
+    console.log(
+      `[Gemini] 대본 생성 요청 attempt=${attempt}${charBudget ? ` budget=${charBudget}자` : ""}`,
+    );
 
+    const response = await generateContentWithRetry(ai, [
+      {
+        role: "user",
+        parts: [
+          {
+            text: `${prompt}
+${lengthRules}
 ${groundingRules}
 
 ### 🎬 선택된 컷 요약
 
 ${cutSummary}
-`,
-        },
-      ],
-    },
-  ]);
+${retryFeedback}`,
+          },
+        ],
+      },
+    ]);
 
-  const text = response.text ?? "";
+    const text = response.text ?? "";
 
-  if (!text.trim()) {
-    throw new Error("Gemini 대본 생성 응답이 비어 있습니다.");
+    if (!text.trim()) {
+      throw new Error("Gemini 대본 생성 응답이 비어 있습니다.");
+    }
+
+    console.log("[Gemini script raw]\n", text);
+
+    const result = parseScriptResult(text, segments, storeInfo);
+
+    if (!charBudget) {
+      return result;
+    }
+
+    const chars = countNarrationChars(result.narration);
+
+    if (!shortest || chars < countNarrationChars(shortest.narration)) {
+      shortest = result;
+    }
+
+    if (chars <= charBudget * SCRIPT_LENGTH_TOLERANCE) {
+      return result;
+    }
+
+    console.warn(`[Gemini] 대본이 너무 깁니다: ${chars}자 > ${charBudget}자`);
+
+    retryFeedback = `
+### ⚠️ 다시 작성
+직전 대본이 공백 제외 ${chars}자로 너무 깁니다. 같은 규칙을 지키면서 **${charBudget}자 이내**로 다시 쓰세요.
+직전 대본: ${result.narration}
+`;
   }
 
-  console.log("[Gemini script raw]\n", text);
-
-  return parseScriptResult(text, segments, storeInfo);
+  return shortest as AnalysisResult;
 }
 
 export async function analyzeVideoWithGemini(
@@ -2174,6 +2244,7 @@ export async function analyzeCutsWithGemini(
 export async function regenerateScriptWithGemini(
   segments: AnalysisSegment[],
   storeInfo?: StoreInfo,
+  options: ScriptLengthOptions = {},
 ): Promise<AnalysisResult> {
   if (!process.env.GEMINI_API_KEY) {
     throw new Error("GEMINI_API_KEY가 없습니다.");
@@ -2183,5 +2254,5 @@ export async function regenerateScriptWithGemini(
     apiKey: process.env.GEMINI_API_KEY,
   });
 
-  return requestScriptWithGemini(ai, segments, storeInfo);
+  return requestScriptWithGemini(ai, segments, storeInfo, options);
 }

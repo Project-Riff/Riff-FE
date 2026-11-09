@@ -17,6 +17,7 @@ export type StoreInfo = {
   addressDisplay?: string;
   sourceAudio?: string;
   sfx?: string;
+  subtitleCorrections?: string;
 };
 
 export type SubtitleItem = {
@@ -31,6 +32,7 @@ export type ResumeFrom =
   | "script"
   | "title"
   | "subtitle-only"
+  | "auto-subtitle"
   | "subtitle"
   | "tts"
   | "body";
@@ -54,6 +56,8 @@ export type JobResponse = {
     analysisUrl?: string;
     finalUrl?: string;
     subtitleUrl?: string;
+    bodyUrl?: string;
+    ttsUrl?: string;
     analysisPath?: string;
     subtitlePath?: string;
     ttsPath?: string;
@@ -131,6 +135,13 @@ export function getResumeGuide(resumeFrom: ResumeFrom) {
         required: ["analysis.json", "body.mp4", "tts.wav"],
         optional: ["매장 정보"],
       };
+    case "auto-subtitle":
+      return {
+        title: "완성 영상에 자막만 자동으로 넣기",
+        desc: "이미 나레이션 음성이 들어있는 영상을 그대로 받아, 음성을 인식해 타이밍까지 자동으로 맞춘 자막만 얹습니다. 컷 편집·대본·TTS는 건너뜁니다.",
+        required: ["자막을 넣을 영상"],
+        optional: ["자막 교정표", "부제"],
+      };
     case "subtitle":
       return {
         title: "기존 분석 + 자막 기준으로 다시 만들기",
@@ -196,6 +207,7 @@ export function useShortformPipeline() {
     addressDisplay: DEFAULT_ADDRESS_DISPLAY_ID,
     sourceAudio: "on",
     sfx: "on",
+    subtitleCorrections: "",
   });
 
   const progress = job?.progress ?? 0;
@@ -308,6 +320,10 @@ export function useShortformPipeline() {
       if (!analysisFile) return "subtitle-only 재개는 analysis.json이 필요합니다.";
       if (!bodyFile) return "subtitle-only 재개는 body.mp4가 필요합니다.";
       if (!ttsFile) return "subtitle-only 재개는 tts.wav가 필요합니다.";
+    }
+
+    if (resumeFrom === "auto-subtitle" && !pickedFile) {
+      return "자동 자막은 자막을 넣을 영상 파일이 필요합니다.";
     }
 
     if (resumeFrom === "subtitle") {

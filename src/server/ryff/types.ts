@@ -16,6 +16,7 @@ export type ResumeFrom =
   | "script"
   | "title"
   | "subtitle-only"
+  | "auto-subtitle"
   | "subtitle"
   | "tts"
   | "body";
@@ -32,6 +33,8 @@ export interface StoreInfo {
   addressDisplay?: string;
   sourceAudio?: string;
   sfx?: string;
+  /** 자동 자막(STT) 교정표. "잘못 인식된 말 => 고칠 말"을 한 줄에 하나씩. */
+  subtitleCorrections?: string;
 }
 
 export interface Segment {
@@ -93,6 +96,10 @@ export interface JobArtifacts {
   sceneChunksPath?: string;
   analysisPath?: string;
   subtitlePath?: string;
+  subtitleUrl?: string;
+  analysisUrl?: string;
+  bodyUrl?: string;
+  ttsUrl?: string;
   clipPaths?: string[];
   ttsPath?: string;
   bodyPath?: string;

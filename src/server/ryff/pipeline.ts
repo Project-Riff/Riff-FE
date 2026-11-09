@@ -8,16 +8,28 @@ import {
   normalizeClipsForTimeline,
   concatClips,
   muxVideoWithAudioAndSubtitles,
+  extractAudioForTranscription,
+  ensureVerticalVideo,
+  muxOverlayWithOriginalAudio,
 } from "./ffmpeg";
 import {
   analyzeCutsWithGemini,
+  countNarrationChars,
   deriveRegionTitle,
+  getNarrationCharBudget,
   regenerateScriptWithGemini,
 } from "./gemini";
 import { makeTtsWav, measureSubtitleTimings, probeAudioDuration } from "./macos-tts";
 import { renderRemotionOverlay } from "./remotion";
 import { buildSfxCues } from "./sfx";
 import { writeSrtFile } from "./srt";
+import {
+  applyCorrections,
+  applyCorrectionsToWords,
+  buildSubtitleCues,
+  parseCorrections,
+  transcribeAudio,
+} from "./stt";
 import { generateInstagramCaption } from "./instagram-caption";
 import { generateThumbnail } from "./thumbnail";
 import { AnalysisResult, ResumeFrom, StoreInfo } from "./types";
@@ -137,6 +149,26 @@ function scaleSubtitleTimingsToDuration(
     }));
 }
 
+const TTS_OVERFLOW_TOLERANCE = 0.05;
+
+async function synthesizeNarration(
+  analysis: AnalysisResult,
+  ttsPath: string,
+  ttsDeadline: number,
+) {
+  const measuredSubtitles = await measureSubtitleTimings(
+    analysis.subtitles,
+    analysis.narration,
+  );
+
+  await makeTtsWav(analysis.narration, ttsPath, ttsDeadline);
+
+  return {
+    subtitles: measuredSubtitles,
+    duration: await probeAudioDuration(ttsPath),
+  };
+}
+
 function clearGeneratedArtifacts(paths: ReturnType<typeof ensureJobDirs>) {
   const filesToDelete = [
     paths.sceneChunksPath,
@@ -203,6 +235,257 @@ function createAnalysisSkeleton(
   };
 }
 
+
+/**
+ * 중간 결과물을 public으로 복사해 브라우저에서 바로 내려받게 한다.
+ * 재개 모드가 body.mp4 / tts.wav / analysis.json 업로드를 요구하므로,
+ * 직전 작업물을 사이트에서 그대로 받을 수 있어야 한다.
+ */
+function publishArtifactFile(
+  sourcePath: string,
+  publicPath: string,
+  publicUrl: string,
+  label: string,
+) {
+  try {
+    if (!fs.existsSync(sourcePath)) return undefined;
+
+    fs.copyFileSync(sourcePath, publicPath);
+
+    return publicUrl;
+  } catch (error) {
+    console.error(`[Pipeline] ${label} 공개 복사 실패:`, error);
+    return undefined;
+  }
+}
+
+/** 한 job의 중간 결과물을 한꺼번에 공개하고 URL 묶음을 돌려준다. */
+function publishJobArtifacts(
+  paths: ReturnType<typeof ensureJobDirs>,
+  subtitlePath: string,
+  options: { includeTts?: boolean } = {},
+) {
+  return {
+    subtitleUrl: publishArtifactFile(
+      subtitlePath,
+      paths.subtitlePublicPath,
+      paths.subtitleUrl,
+      "subtitle",
+    ),
+    analysisUrl: publishArtifactFile(
+      paths.analysisPath,
+      paths.analysisPublicPath,
+      paths.analysisUrl,
+      "analysis",
+    ),
+    ttsUrl:
+      options.includeTts === false
+        ? undefined
+        : publishArtifactFile(
+            paths.ttsPath,
+            paths.ttsPublicPath,
+            paths.ttsUrl,
+            "tts",
+          ),
+    // body는 오버레이 입력으로 이미 public에 복사돼 있어 그대로 가리킨다.
+    bodyUrl: fs.existsSync(paths.overlaySourcePath)
+      ? paths.overlaySourceUrl
+      : undefined,
+  };
+}
+
+/**
+ * 이미 완성된 영상(나레이션 음성이 들어있는)을 받아 음성 인식으로 자막만 만들어 얹는다.
+ * 컷 편집, 대본 생성, TTS를 전부 건너뛰고 STT -> 자막 -> 오버레이 -> 합성만 수행한다.
+ */
+async function runAutoSubtitlePipeline(jobId: string) {
+  const job = await getJob(jobId);
+
+  if (!job) throw new Error("job not found");
+  if (!job.sourcePath) {
+    throw new Error("자동 자막은 자막을 얹을 영상 파일이 필요합니다.");
+  }
+
+  const paths = ensureJobDirs(jobId);
+  const subtitlePath = paths.subtitlePath;
+
+  await patchJob(jobId, {
+    stage: "probing",
+    progress: 10,
+    message: "영상 규격 확인",
+    error: undefined,
+  });
+  await pushJobLog(jobId, "probing", 10, "영상 규격 확인");
+
+  const bodyMeta = await ensureVerticalVideo(job.sourcePath, paths.bodyPath);
+  fs.copyFileSync(paths.bodyPath, paths.overlaySourcePath);
+
+  console.log(
+    `[AutoSubtitle] body 준비 완료 duration=${bodyMeta.duration.toFixed(2)}s ${bodyMeta.width}x${bodyMeta.height}`,
+  );
+
+  await patchJob(jobId, {
+    stage: "analyzing",
+    progress: 30,
+    message: "음성 추출 중",
+    artifacts: { bodyPath: paths.bodyPath },
+    error: undefined,
+  });
+  await pushJobLog(jobId, "analyzing", 30, "음성 추출 중");
+
+  await extractAudioForTranscription(paths.bodyPath, paths.sttAudioPath);
+
+  await patchJob(jobId, {
+    stage: "analyzing",
+    progress: 45,
+    message: "음성 인식 중",
+    error: undefined,
+  });
+  await pushJobLog(jobId, "analyzing", 45, "음성 인식 중");
+
+  const transcript = await transcribeAudio(paths.sttAudioPath);
+
+  await pushJobLog(
+    jobId,
+    "analyzing",
+    60,
+    `음성 인식 완료 (${transcript.words.length}단어${
+      transcript.languageCode ? `, ${transcript.languageCode}` : ""
+    })`,
+  );
+
+  const rules = parseCorrections(job.storeInfo?.subtitleCorrections);
+  const { words: correctedWords, appliedCount } = applyCorrectionsToWords(
+    transcript.words,
+    rules,
+  );
+  const cues = buildSubtitleCues(correctedWords, {
+    videoDurationSec: bodyMeta.duration,
+  });
+
+  if (cues.length === 0) {
+    throw new Error(
+      "음성에서 자막을 만들지 못했습니다. 나레이션이 또렷하게 들어간 영상인지 확인해주세요.",
+    );
+  }
+
+  await pushJobLog(
+    jobId,
+    "analyzing",
+    70,
+    rules.length > 0
+      ? `자막 ${cues.length}줄 생성, 교정 ${appliedCount}곳 적용`
+      : `자막 ${cues.length}줄 생성`,
+  );
+
+  const analysis: AnalysisResult = {
+    title: job.sourceName ?? "자동 자막",
+    heroTitle: job.storeInfo?.address?.trim()
+      ? deriveRegionTitle(job.storeInfo.address, job.storeInfo.addressDisplay)
+      : "",
+    heroSubtitle: job.storeInfo?.subtitle?.trim() || "",
+    mood: "energetic",
+    narration: applyCorrections(transcript.text, rules),
+    bgmTags: [],
+    segments: [
+      {
+        start: 0,
+        end: bodyMeta.duration,
+        label: "업로드 영상",
+        shotType: "food_hook",
+      },
+    ],
+    subtitles: cues,
+  };
+
+  fs.writeFileSync(
+    paths.analysisPath,
+    JSON.stringify(analysis, null, 2),
+    "utf-8",
+  );
+  writeSrtFile(cues, subtitlePath);
+
+  const publicArtifacts = publishJobArtifacts(paths, subtitlePath, {
+    includeTts: false,
+  });
+
+  await patchJob(jobId, {
+    stage: "rendering",
+    progress: 80,
+    message: "자막 오버레이 렌더 중",
+    analysis,
+    artifacts: {
+      analysisPath: paths.analysisPath,
+      bodyPath: paths.bodyPath,
+      subtitlePath,
+      ...publicArtifacts,
+    },
+    error: undefined,
+  });
+  await pushJobLog(jobId, "rendering", 80, "자막 오버레이 렌더 중");
+
+  await renderRemotionOverlay(
+    {
+      videoSrc: paths.overlaySourceUrl,
+      heroTitle: analysis.heroTitle ?? "",
+      heroSubtitle: analysis.heroSubtitle,
+      infoSubtitles: cues,
+      durationInFrames: Math.ceil(bodyMeta.duration * 60),
+    },
+    paths.overlayPath,
+  );
+
+  await patchJob(jobId, {
+    stage: "rendering",
+    progress: 92,
+    message: "원본 음성과 합성 중",
+    error: undefined,
+  });
+  await pushJobLog(jobId, "rendering", 92, "원본 음성과 합성 중");
+
+  await muxOverlayWithOriginalAudio(
+    paths.overlayPath,
+    paths.bodyPath,
+    paths.finalPath,
+  );
+
+  const finalMeta = await probeVideo(paths.finalPath);
+
+  console.log(
+    `[AutoSubtitle] final 생성 완료 path=${paths.finalPath}, duration=${finalMeta.duration.toFixed(2)}s`,
+  );
+
+  try {
+    await generateThumbnail(jobId);
+  } catch (thumbnailError) {
+    console.error("[AutoSubtitle] thumbnail generation failed:", thumbnailError);
+  }
+
+  await patchJob(jobId, {
+    stage: "done",
+    progress: 100,
+    message: `완료 (${finalMeta.duration.toFixed(1)}초)`,
+    analysis,
+    artifacts: {
+      analysisPath: paths.analysisPath,
+      bodyPath: paths.bodyPath,
+      subtitlePath,
+      ...publicArtifacts,
+      overlayPath: paths.overlayPath,
+      finalPath: paths.finalPath,
+      finalUrl: paths.finalUrl,
+    },
+    error: undefined,
+  });
+
+  await pushJobLog(
+    jobId,
+    "done",
+    100,
+    `완료 (${finalMeta.duration.toFixed(1)}초)`,
+  );
+}
+
 export async function runRealPipeline(jobId: string) {
   try {
     console.log(`[Pipeline] start job=${jobId}`);
@@ -210,6 +493,11 @@ export async function runRealPipeline(jobId: string) {
     const job = await getJob(jobId);
 
     if (!job) throw new Error("job not found");
+
+    if (job.resumeFrom === "auto-subtitle") {
+      await runAutoSubtitlePipeline(jobId);
+      return;
+    }
 
     if (
       !job.sourcePath &&
@@ -485,7 +773,9 @@ export async function runRealPipeline(jobId: string) {
 
       await pushJobLog(jobId, "analyzing", 72, "선택된 컷 기준으로 문구 생성 중");
 
-      analysis = await regenerateScriptWithGemini(analysis.segments, job.storeInfo);
+      analysis = await regenerateScriptWithGemini(analysis.segments, job.storeInfo, {
+        targetDurationSec: ttsDeadline,
+      });
 
       fs.writeFileSync(
         paths.analysisPath,
@@ -550,30 +840,54 @@ export async function runRealPipeline(jobId: string) {
     await pushJobLog(jobId, "tts", 82, "TTS 생성 중");
 
     if (!shouldSkipTts(resumeFrom) || !fs.existsSync(paths.ttsPath)) {
-      let measuredSubtitles = analysis.subtitles;
+      let tts = await synthesizeNarration(analysis, paths.ttsPath, ttsDeadline);
 
-      if (analysis.subtitles?.length) {
-        measuredSubtitles = await measureSubtitleTimings(
-          analysis.subtitles,
-          analysis.narration,
+      // 배속 상한에 걸려 영상보다 길어지면 끝부분이 잘리므로, 대본을 더 짧게 받아 한 번 더 만든다.
+      const canRewriteScript = resumeFrom === "full" || resumeFrom === "script";
+
+      if (canRewriteScript && tts.duration > ttsDeadline + TTS_OVERFLOW_TOLERANCE) {
+        const currentChars = countNarrationChars(analysis.narration);
+        const charBudget = Math.floor(
+          Math.min(
+            getNarrationCharBudget(ttsDeadline) * 0.8,
+            currentChars * (ttsDeadline / tts.duration) * 0.9,
+          ),
+        );
+
+        await pushJobLog(
+          jobId,
+          "tts",
+          84,
+          `나레이션이 영상보다 ${(tts.duration - ttsDeadline).toFixed(1)}초 길어 대본을 ${charBudget}자 이내로 다시 생성`,
+        );
+
+        analysis = await regenerateScriptWithGemini(analysis.segments, job.storeInfo, {
+          targetDurationSec: ttsDeadline,
+          charBudget,
+        });
+        assertAnalysis(analysis);
+        tts = await synthesizeNarration(analysis, paths.ttsPath, ttsDeadline);
+      }
+
+      if (tts.duration > ttsDeadline + TTS_OVERFLOW_TOLERANCE) {
+        await pushJobLog(
+          jobId,
+          "tts",
+          86,
+          `주의: 나레이션이 영상보다 ${(tts.duration - ttsDeadline).toFixed(1)}초 길어 끝부분이 잘릴 수 있음`,
         );
       }
 
-      await makeTtsWav(analysis.narration, paths.ttsPath, ttsDeadline);
-
-      if (measuredSubtitles?.length) {
-        const ttsDuration = await probeAudioDuration(paths.ttsPath);
-        analysis.subtitles = scaleSubtitleTimingsToDuration(
-          measuredSubtitles,
-          ttsDuration,
-        );
-        writeSrtFile(analysis.subtitles, subtitlePath);
-        fs.writeFileSync(
-          paths.analysisPath,
-          JSON.stringify(analysis, null, 2),
-          "utf-8",
-        );
-      }
+      analysis.subtitles = scaleSubtitleTimingsToDuration(
+        tts.subtitles,
+        tts.duration,
+      );
+      writeSrtFile(analysis.subtitles, subtitlePath);
+      fs.writeFileSync(
+        paths.analysisPath,
+        JSON.stringify(analysis, null, 2),
+        "utf-8",
+      );
 
       console.log(`[Pipeline] TTS 생성 완료 path=${paths.ttsPath}`);
     } else {
@@ -733,6 +1047,8 @@ export async function runRealPipeline(jobId: string) {
 
     await pushJobLog(jobId, "rendering", 99, "썸네일 및 게시물 패키징");
 
+    const publicArtifacts = publishJobArtifacts(paths, subtitlePath);
+
     try {
       await generateThumbnail(jobId);
     } catch (thumbnailError) {
@@ -755,6 +1071,7 @@ export async function runRealPipeline(jobId: string) {
         clipPaths,
         ttsPath: paths.ttsPath,
         subtitlePath,
+        ...publicArtifacts,
         bodyPath: paths.bodyPath,
         overlayPath: paths.overlayPath,
         finalPath: paths.finalPath,

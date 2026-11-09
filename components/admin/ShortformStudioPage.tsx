@@ -42,6 +42,7 @@ const resumeOptions: Array<{ value: ResumeFrom; label: string }> = [
   { value: "script", label: "문구만" },
   { value: "title", label: "제목만" },
   { value: "subtitle-only", label: "부제만" },
+  { value: "auto-subtitle", label: "자막만 자동으로" },
   { value: "subtitle", label: "자막부터" },
   { value: "tts", label: "TTS부터" },
   { value: "body", label: "합성만" },
@@ -69,6 +70,38 @@ function Field({
         onChange={(event) => onChange(event.target.value)}
         className="h-10 w-full rounded-[12px] border border-[#ededed] bg-white px-3 text-[13px] text-[#111] outline-none transition placeholder:text-[#c2c2c2] focus:border-[#ffcfb0] focus:bg-[#fffaf6]"
       />
+    </label>
+  );
+}
+
+function TextAreaField({
+  label,
+  value,
+  placeholder,
+  hint,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  placeholder: string;
+  hint?: string;
+  onChange: (value: string) => void;
+}) {
+  return (
+    <label className="block">
+      <span className="mb-1.5 block text-[11px] font-medium text-[#777]">
+        {label}
+      </span>
+      <textarea
+        value={value}
+        placeholder={placeholder}
+        onChange={(event) => onChange(event.target.value)}
+        rows={4}
+        className="w-full resize-y rounded-[12px] border border-[#ededed] bg-white px-3 py-2 text-[13px] leading-6 text-[#111] outline-none transition placeholder:text-[#c2c2c2] focus:border-[#ffcfb0] focus:bg-[#fffaf6]"
+      />
+      {hint ? (
+        <p className="mt-1.5 text-[11px] leading-5 text-[#999]">{hint}</p>
+      ) : null}
     </label>
   );
 }
@@ -290,6 +323,35 @@ export default function ShortformStudioPage() {
 
   const jobLogs = job?.logs ?? [];
   const finalUrl = job?.artifacts?.finalUrl;
+  const downloadBaseName = job?.artifacts?.menuName || jobId;
+
+  // 재개 모드가 이 파일들의 업로드를 요구하므로 결과 화면에서 바로 받을 수 있어야 한다.
+  const intermediateFiles = [
+    {
+      url: job?.artifacts?.bodyUrl,
+      label: "컷편집본",
+      hint: "자막·나레이션 없는 영상",
+      filename: `${downloadBaseName}_컷편집본.mp4`,
+    },
+    {
+      url: job?.artifacts?.subtitleUrl,
+      label: "자막 파일",
+      hint: "타임코드 포함 .srt",
+      filename: `${downloadBaseName}.srt`,
+    },
+    {
+      url: job?.artifacts?.ttsUrl,
+      label: "나레이션 음성",
+      hint: "TTS만 담긴 .wav",
+      filename: `${downloadBaseName}_나레이션.wav`,
+    },
+    {
+      url: job?.artifacts?.analysisUrl,
+      label: "분석 결과",
+      hint: "다시 돌릴 때 쓰는 .json",
+      filename: `${downloadBaseName}_analysis.json`,
+    },
+  ].filter((item): item is typeof item & { url: string } => Boolean(item.url));
   const latestLog = jobLogs[jobLogs.length - 1];
 
   const latestLogStatus =
@@ -395,7 +457,7 @@ export default function ShortformStudioPage() {
 
       <div className="mx-auto w-full max-w-[1440px] xl:h-full xl:max-w-none">
         <div className="grid gap-3 xl:h-full xl:grid-cols-[315px_minmax(0,2fr)_minmax(0,1fr)]">
-          <div className="grid min-h-0 gap-3 xl:h-full xl:grid-rows-[auto_minmax(0,1fr)]">
+          <div className="studio-scroll grid min-h-0 content-start gap-3 xl:h-full xl:overflow-y-auto">
             <Panel title="영상 정보">
               <div className="grid gap-3">
                 <SelectField
@@ -426,6 +488,17 @@ export default function ShortformStudioPage() {
                   placeholder="짧은 소개"
                   onChange={(value) => updateStoreField("subtitle", value)}
                 />
+                {resumeFrom === "auto-subtitle" ? (
+                  <TextAreaField
+                    label="자막 교정표"
+                    value={storeInfo.subtitleCorrections || ""}
+                    placeholder={"팔백육 나노미터 => 810나노미터\n미소 LED => 미소LED"}
+                    hint="음성 인식이 숫자나 브랜드명을 잘못 들을 때 쓰는 표예요. 한 줄에 하나씩 '들린 대로 => 고칠 말' 형식으로 적어주세요."
+                    onChange={(value) =>
+                      updateStoreField("subtitleCorrections", value)
+                    }
+                  />
+                ) : null}
                 <Field
                   label="특장점"
                   value={storeInfo.strengths}
@@ -450,9 +523,9 @@ export default function ShortformStudioPage() {
 
             <Panel
               title="작업 설정"
-              className="studio-scroll flex min-h-0 flex-col xl:overflow-y-auto"
+              className="flex flex-col"
             >
-              <div className="flex min-h-0 flex-1 flex-col gap-3">
+              <div className="flex flex-1 flex-col gap-3">
                 <SelectField
                   label="원본 소리"
                   value={getToggle(storeInfo.sourceAudio)}
@@ -872,6 +945,35 @@ export default function ShortformStudioPage() {
                       보기
                     </a>
                   </div>
+
+                  {intermediateFiles.length > 0 ? (
+                    <div className="shrink-0 rounded-[14px] border border-[#f0f0f0] bg-[#fafafa] p-2.5">
+                      <div className="mb-2 text-[11px] font-medium text-[#777]">
+                        중간 파일
+                      </div>
+                      <div className="grid grid-cols-2 gap-1.5">
+                        {intermediateFiles.map((item) => (
+                          <a
+                            key={item.url}
+                            href={item.url}
+                            download={item.filename}
+                            title={item.hint}
+                            className="flex items-center gap-1.5 rounded-[10px] border border-[#ededed] bg-white px-2.5 py-2 text-left transition hover:border-[#ffcfb0] hover:bg-[#fffaf6]"
+                          >
+                            <Download className="h-3 w-3 shrink-0 text-[#999]" />
+                            <span className="min-w-0">
+                              <span className="block truncate text-[12px] font-medium text-[#111]">
+                                {item.label}
+                              </span>
+                              <span className="block truncate text-[10px] text-[#aaa]">
+                                {item.hint}
+                              </span>
+                            </span>
+                          </a>
+                        ))}
+                      </div>
+                    </div>
+                  ) : null}
                 </div>
               ) : (
                 <div className="flex min-h-0 flex-1 flex-col items-center justify-center rounded-[14px] border border-dashed border-[#ededed] bg-[#fafafa] text-[12px] text-[#aaa]">

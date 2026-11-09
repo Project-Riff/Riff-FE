@@ -778,3 +778,135 @@ export async function muxVideoWithAudioAndSubtitles(
     outputPath,
   ]);
 }
+
+/**
+ * STT에 넘길 오디오만 뽑아낸다. Scribe는 모노 16kHz면 충분하고, 파일이 작을수록 업로드가 빠르다.
+ */
+export async function extractAudioForTranscription(
+  videoPath: string,
+  outputPath: string,
+): Promise<void> {
+  if (!fs.existsSync(videoPath)) {
+    throw new Error(`videoPath가 없습니다: ${videoPath}`);
+  }
+
+  const meta = await probeVideo(videoPath);
+
+  if (!meta.hasAudio) {
+    throw new Error(
+      "영상에 오디오 트랙이 없어 자동 자막을 만들 수 없습니다. 나레이션이 들어간 영상인지 확인해주세요.",
+    );
+  }
+
+  ensureParentDir(outputPath);
+
+  await runCommand("ffmpeg", [
+    "-y",
+    "-i",
+    videoPath,
+    "-vn",
+    "-ac",
+    "1",
+    "-ar",
+    "16000",
+    "-c:a",
+    "libmp3lame",
+    "-q:a",
+    "4",
+    outputPath,
+  ]);
+}
+
+/**
+ * 이미 완성된 영상을 오버레이 합성용 세로 규격으로 맞춘다.
+ * 규격이 이미 맞으면 재인코딩 없이 그대로 복사해 화질 손실을 피한다.
+ */
+export async function ensureVerticalVideo(
+  inputPath: string,
+  outputPath: string,
+): Promise<ProbeResult> {
+  if (!fs.existsSync(inputPath)) {
+    throw new Error(`inputPath가 없습니다: ${inputPath}`);
+  }
+
+  const meta = await probeVideo(inputPath);
+
+  if (meta.width === TARGET_WIDTH && meta.height === TARGET_HEIGHT) {
+    ensureParentDir(outputPath);
+
+    if (path.resolve(inputPath) !== path.resolve(outputPath)) {
+      fs.copyFileSync(inputPath, outputPath);
+    }
+
+    return meta;
+  }
+
+  ensureParentDir(outputPath);
+
+  await runCommand("ffmpeg", [
+    "-y",
+    "-i",
+    inputPath,
+    "-vf",
+    buildVerticalCoverFilter(),
+    "-c:v",
+    "libx264",
+    "-preset",
+    "veryfast",
+    "-crf",
+    "20",
+    "-c:a",
+    "aac",
+    "-b:a",
+    "192k",
+    outputPath,
+  ]);
+
+  return probeVideo(outputPath);
+}
+
+/**
+ * 자막만 얹은 오버레이 영상에 원본 오디오를 그대로 다시 붙인다.
+ * 영상에 이미 나레이션이 들어있는 경우라 TTS를 섞지 않고, 비디오는 재인코딩하지 않는다.
+ */
+export async function muxOverlayWithOriginalAudio(
+  overlayPath: string,
+  audioSourcePath: string,
+  outputPath: string,
+): Promise<void> {
+  if (!fs.existsSync(overlayPath)) {
+    throw new Error(`overlayPath가 없습니다: ${overlayPath}`);
+  }
+
+  if (!fs.existsSync(audioSourcePath)) {
+    throw new Error(`audioSourcePath가 없습니다: ${audioSourcePath}`);
+  }
+
+  const meta = await probeVideo(audioSourcePath);
+
+  ensureParentDir(outputPath);
+
+  const args = meta.hasAudio
+    ? [
+        "-y",
+        "-i",
+        overlayPath,
+        "-i",
+        audioSourcePath,
+        "-map",
+        "0:v:0",
+        "-map",
+        "1:a:0",
+        "-c:v",
+        "copy",
+        "-c:a",
+        "aac",
+        "-b:a",
+        "192k",
+        "-shortest",
+        outputPath,
+      ]
+    : ["-y", "-i", overlayPath, "-map", "0:v:0", "-c:v", "copy", "-an", outputPath];
+
+  await runCommand("ffmpeg", args);
+}

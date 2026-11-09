@@ -30,10 +30,18 @@ export function ensureJobDirs(jobId: string) {
     analysisPath: path.join(jobRoot, "analysis.json"),
     subtitlePath: path.join(jobRoot, "subtitles.srt"),
     ttsPath: path.join(jobRoot, "tts.wav"),
+    sttAudioPath: path.join(jobRoot, "stt-audio.mp3"),
     bodyPath: path.join(jobRoot, "body.mp4"),
     overlayPath: path.join(jobRoot, "overlay.mp4"),
     overlaySourcePath: path.join(publicDir, "overlay-source.mp4"),
     overlaySourceUrl: `/ryff-jobs/${jobId}/overlay-source.mp4`,
+
+    subtitlePublicPath: path.join(publicDir, "subtitles.srt"),
+    subtitleUrl: `/ryff-jobs/${jobId}/subtitles.srt`,
+    ttsPublicPath: path.join(publicDir, "narration.wav"),
+    ttsUrl: `/ryff-jobs/${jobId}/narration.wav`,
+    analysisPublicPath: path.join(publicDir, "analysis.json"),
+    analysisUrl: `/ryff-jobs/${jobId}/analysis.json`,
 
     finalPath: path.join(publicDir, "final.mp4"),
     finalUrl: `/ryff-jobs/${jobId}/final.mp4`,
