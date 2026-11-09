@@ -1,4 +1,5 @@
 import {Composition} from 'remotion';
+import {OVERLAY_FPS} from './constants';
 import {OverlayVideo} from './Overlay';
 
 export const RemotionRoot = () => {
@@ -15,7 +16,7 @@ export const RemotionRoot = () => {
               : 1800,
         };
       }}
-      fps={60}
+      fps={OVERLAY_FPS}
       width={1080}
       height={1920}
       defaultProps={{

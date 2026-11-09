@@ -1,4 +1,5 @@
 import fs from "fs";
+import { OVERLAY_FPS } from "@/remotion/constants";
 import { getJob, patchJob, pushJobLog } from "./job-store";
 import { ensureJobDirs } from "./local-paths";
 import {
@@ -430,7 +431,7 @@ async function runAutoSubtitlePipeline(jobId: string) {
       heroTitle: analysis.heroTitle ?? "",
       heroSubtitle: analysis.heroSubtitle,
       infoSubtitles: cues,
-      durationInFrames: Math.ceil(bodyMeta.duration * 60),
+      durationInFrames: Math.ceil(bodyMeta.duration * OVERLAY_FPS),
     },
     paths.overlayPath,
   );
@@ -961,7 +962,7 @@ export async function runRealPipeline(jobId: string) {
         heroTitle: overlayTitle,
         heroSubtitle: overlaySubtitle,
         infoSubtitles: analysis.subtitles,
-        durationInFrames: Math.ceil(bodyMeta.duration * 60),
+        durationInFrames: Math.ceil(bodyMeta.duration * OVERLAY_FPS),
       },
       paths.overlayPath,
     );

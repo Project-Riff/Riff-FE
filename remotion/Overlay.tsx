@@ -70,7 +70,9 @@ function getHangulLetterOffsets(text: string) {
 
 const SeoulLetters: React.FC<{ title: string }> = ({ title }) => {
   const frame = useCurrentFrame();
-  const { width, height } = useVideoConfig();
+  const { width, height, fps } = useVideoConfig();
+  // 흔들림 주기는 60fps 기준 값이라, fps가 달라져도 속도가 같도록 환산한다.
+  const motionFrame = (frame * 60) / fps;
   const centerX = width / 2;
   const titleTop = height * 0.26;
   const isHangulTitle = hasHangul(title);
@@ -82,9 +84,9 @@ const SeoulLetters: React.FC<{ title: string }> = ({ title }) => {
       <>
         {title.split("").map((letter, index) => {
           const phase = index * 0.7;
-          const x = centerX + offsets[index] + Math.sin(frame / 10 + phase) * 5;
-          const y = titleTop + Math.cos(frame / 14 + phase) * 2;
-          const rotation = Math.sin(frame / 10 + phase) * 5.5;
+          const x = centerX + offsets[index] + Math.sin(motionFrame / 10 + phase) * 5;
+          const y = titleTop + Math.cos(motionFrame / 14 + phase) * 2;
+          const rotation = Math.sin(motionFrame / 10 + phase) * 5.5;
 
           return (
             <div
@@ -120,8 +122,8 @@ const SeoulLetters: React.FC<{ title: string }> = ({ title }) => {
     <>
       {title.split("").map((letter, index) => {
         const phase = index * 0.7;
-        const x = centerX + offsets[index] + Math.sin(frame / 10 + phase) * 5;
-        const rotation = Math.sin(frame / 10 + phase) * 7;
+        const x = centerX + offsets[index] + Math.sin(motionFrame / 10 + phase) * 5;
+        const rotation = Math.sin(motionFrame / 10 + phase) * 7;
 
         return (
           <div
