@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getJob } from "@/src/server/riff/job-store";
+import { getJob } from "@/src/server/ryff/job-store";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;

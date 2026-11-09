@@ -361,7 +361,7 @@ Return the result strictly conforming to the requested JSON schema.
         ].join(",");
 
         const outPath = path.join(paths.publicDir, `thumbnail_${idx}.jpg`);
-        const outUrl = `/riff-jobs/${jobId}/thumbnail_${idx}.jpg`;
+        const outUrl = `/ryff-jobs/${jobId}/thumbnail_${idx}.jpg`;
 
         await runCommand("ffmpeg", [
           "-y",

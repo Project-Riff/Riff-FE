@@ -1,11 +1,11 @@
 import { NextResponse } from "next/server";
 import fs from "fs";
 import { Readable } from "stream";
-import { ensureJobDirs } from "@/src/server/riff/local-paths";
-import { createJobId, now, sanitizeFilename } from "@/src/server/riff/utils";
-import { saveJob } from "@/src/server/riff/job-store";
-import { Job } from "@/src/server/riff/types";
-import { compressVideoForAnalysis } from "@/src/server/riff/ffmpeg";
+import { ensureJobDirs } from "@/src/server/ryff/local-paths";
+import { createJobId, now, sanitizeFilename } from "@/src/server/ryff/utils";
+import { saveJob } from "@/src/server/ryff/job-store";
+import { Job } from "@/src/server/ryff/types";
+import { compressVideoForAnalysis } from "@/src/server/ryff/ffmpeg";
 
 const COMPRESS_THRESHOLD_BYTES = 1024 * 1024 * 1024;
 

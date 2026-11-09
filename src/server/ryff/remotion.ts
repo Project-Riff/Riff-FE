@@ -55,7 +55,7 @@ export async function renderRemotionOverlay(
   outputPath: string,
 ) {
   const isLocalFilePath =
-    input.videoSrc.startsWith("/") && !input.videoSrc.startsWith("/riff-jobs/");
+    input.videoSrc.startsWith("/") && !input.videoSrc.startsWith("/ryff-jobs/");
 
   if (isLocalFilePath && !fs.existsSync(input.videoSrc)) {
     throw new Error(`Remotion input video가 없습니다: ${input.videoSrc}`);

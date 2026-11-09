@@ -50,7 +50,7 @@ temp/
 
 # local storage
 /storage
-/public/riff-jobs/
+/public/ryff-jobs/
 /ffmpeg-filter-guide.md
 /test-script.json
 /video-filter-presets.md

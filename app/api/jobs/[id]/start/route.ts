@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
-import { getJob, pushJobLog } from "@/src/server/riff/job-store";
-import { runRealPipeline } from "@/src/server/riff/pipeline";
+import { getJob, pushJobLog } from "@/src/server/ryff/job-store";
+import { runRealPipeline } from "@/src/server/ryff/pipeline";
 
 export async function POST(
   _request: Request,

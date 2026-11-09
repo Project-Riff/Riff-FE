@@ -141,7 +141,7 @@ export default function ShortformEditor() {
           <div className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
             <div>
               <p className="mb-1 text-[11px] font-semibold uppercase tracking-[0.22em] text-[#ff6a1a]">
-                Riff Admin
+                Ryff Admin
               </p>
               <h1 className="text-3xl font-semibold tracking-[-0.03em] text-neutral-900 md:text-4xl">
                 숏폼 제작 파이프라인

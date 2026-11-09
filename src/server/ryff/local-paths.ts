@@ -2,7 +2,7 @@ import fs from "fs";
 import path from "path";
 
 const STORAGE_ROOT = path.join(process.cwd(), "storage", "jobs");
-const PUBLIC_ROOT = path.join(process.cwd(), "public", "riff-jobs");
+const PUBLIC_ROOT = path.join(process.cwd(), "public", "ryff-jobs");
 
 export function ensureJobDirs(jobId: string) {
   const jobRoot = path.join(STORAGE_ROOT, jobId);
@@ -33,9 +33,9 @@ export function ensureJobDirs(jobId: string) {
     bodyPath: path.join(jobRoot, "body.mp4"),
     overlayPath: path.join(jobRoot, "overlay.mp4"),
     overlaySourcePath: path.join(publicDir, "overlay-source.mp4"),
-    overlaySourceUrl: `/riff-jobs/${jobId}/overlay-source.mp4`,
+    overlaySourceUrl: `/ryff-jobs/${jobId}/overlay-source.mp4`,
 
     finalPath: path.join(publicDir, "final.mp4"),
-    finalUrl: `/riff-jobs/${jobId}/final.mp4`,
+    finalUrl: `/ryff-jobs/${jobId}/final.mp4`,
   };
 }
