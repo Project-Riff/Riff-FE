@@ -1993,18 +1993,53 @@ async function requestCutsWithGemini(
     },
   ]);
 
-  const text = response.text ?? "";
-
-  if (!text.trim()) {
-    throw new Error("Gemini 컷 분석 응답이 비어 있습니다.");
-  }
+  let text = response.text ?? "";
 
   console.log(
     `[Gemini cuts raw${jobId ? ` job=${jobId}` : ""}]\n`,
     text,
   );
 
-  const selection = parseCutsTable(text, videoDuration);
+  let selection: CutSelectionResult;
+
+  try {
+    if (!text.trim()) {
+      throw new Error("Gemini 컷 분석 응답이 비어 있습니다.");
+    }
+
+    selection = parseCutsTable(text, videoDuration);
+  } catch (firstError) {
+    // 가끔 표 대신 영상 설명 글로 답한다. 같은 영상으로 형식만 다시 강조해 한 번 더 요청한다.
+    console.warn("[Gemini] 컷 표 형식이 아니라 한 번 더 요청합니다:", firstError);
+
+    const retryResponse = await generateContentWithRetry(ai, [
+      {
+        role: "user",
+        parts: [
+          { fileData: uploaded },
+          {
+            text: `${prompt}
+
+### ⚠️ 다시 작성
+직전 답변이 요청한 컷 표 형식이 아니었습니다. 설명 문장 없이, 위에서 요청한 컷 표 형식으로만 답하세요.`,
+          },
+        ],
+      },
+    ]);
+
+    text = retryResponse.text ?? "";
+
+    console.log(
+      `[Gemini cuts raw retry${jobId ? ` job=${jobId}` : ""}]\n`,
+      text,
+    );
+
+    if (!text.trim()) {
+      throw new Error("Gemini 컷 분석 응답이 비어 있습니다.");
+    }
+
+    selection = parseCutsTable(text, videoDuration);
+  }
   const segments = selection.selected.map(({ start, end, shotType, label }) => ({
     start,
     end,
