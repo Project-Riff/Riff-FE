@@ -208,3 +208,50 @@ async function persistJob(job: Job) {
   fs.writeFileSync(tempPath, JSON.stringify(statusOnly, null, 2), "utf-8");
   fs.renameSync(tempPath, statusPath);
 }
+
+const IN_PROGRESS_STAGES: Stage[] = [
+  "compressing",
+  "probing",
+  "analyzing",
+  "cutting",
+  "tts",
+  "rendering",
+];
+
+/**
+ * 파이프라인은 서버 프로세스 안에서만 돈다. 서버가 꺼지면 작업이 멈춘 채
+ * "렌더링 중" 같은 상태로 영원히 남으므로, 서버가 켜질 때 한 번 실패로 바꿔
+ * 다시 실행할 수 있게 한다. (업로드만 끝난 작업은 건드리지 않는다.)
+ */
+export async function markInterruptedJobs() {
+  const storageRoot = path.join(process.cwd(), "storage", "jobs");
+
+  if (!fs.existsSync(storageRoot)) {
+    return 0;
+  }
+
+  let count = 0;
+
+  for (const id of fs.readdirSync(storageRoot)) {
+    const statusPath = path.join(storageRoot, id, "status.json");
+
+    if (!fs.existsSync(statusPath)) continue;
+
+    try {
+      const job = JSON.parse(fs.readFileSync(statusPath, "utf-8")) as Job;
+
+      if (!IN_PROGRESS_STAGES.includes(job.stage)) continue;
+
+      const message =
+        "서버가 재시작되어 작업이 중단됐습니다. 다시 실행해주세요.";
+
+      await patchJob(id, { stage: "error", error: message, message });
+      await pushJobLog(id, "error", job.progress ?? 0, message);
+      count += 1;
+    } catch (error) {
+      console.error(`[job-store] 중단 작업 정리 실패 job=${id}:`, error);
+    }
+  }
+
+  return count;
+}
