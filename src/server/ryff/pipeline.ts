@@ -40,7 +40,7 @@ import {
   isRestaurantContent,
 } from "@/lib/shortform-options";
 
-function errorMessage(error: unknown) {
+function rawErrorMessage(error: unknown) {
   if (error instanceof Error) return error.message;
 
   try {
@@ -48,6 +48,21 @@ function errorMessage(error: unknown) {
   } catch {
     return String(error);
   }
+}
+
+/** Gemini 결제·키 문제는 영어 원문 대신 무엇을 해야 하는지 바로 보이게 바꾼다. 원문은 뒤에 남긴다. */
+function errorMessage(error: unknown) {
+  const raw = rawErrorMessage(error);
+
+  if (/prepayment credits are depleted|"code"\s*:\s*402/i.test(raw)) {
+    return `Gemini 크레딧이 소진됐습니다. AI Studio(https://ai.studio/projects)에서 충전해주세요. (원문: ${raw})`;
+  }
+
+  if (/API key not valid|API_KEY_INVALID/i.test(raw)) {
+    return `Gemini API 키가 올바르지 않습니다. .env.local의 GEMINI_API_KEY를 확인해주세요. (원문: ${raw})`;
+  }
+
+  return raw;
 }
 
 function readJsonFile<T>(filePath: string): T {
