@@ -10,6 +10,7 @@ import {
   SubtitleItem,
 } from "./types";
 import { ensureJobDirs } from "./local-paths";
+import type { SourcePartRange } from "./ffmpeg";
 import {
   formatAddressTitle,
   getAddressDisplay,
@@ -227,6 +228,32 @@ ${lines.join("\n")}
 - food_hook은 원본 영상 전체에서 가장 강한 순간을 우선 찾아도 됩니다.
 - food_hook은 scene chunk 경계 근처의 강한 순간을 써도 되지만, **클립 자체는 여전히 안정적이어야 하며 하나의 핵심 주제만 유지되어야 합니다.**
 - 즉 food_hook은 chunk 경계를 참고는 하되, 가장 강한 훅 순간을 놓치지 않는 것을 우선하세요.
+`;
+}
+
+function buildSourcePartsPrompt(parts: SourcePartRange[] = []) {
+  if (parts.length <= 1) {
+    return "";
+  }
+
+  const lines = parts.map(
+    (part) =>
+      `- 영상 ${part.index + 1}: ${part.start.toFixed(1)}~${part.end.toFixed(1)}`,
+  );
+
+  return `
+
+### 🎬 여러 영상 합본
+
+이 영상은 같은 주제로 따로 찍은 영상 ${parts.length}개를 이어 붙인 것입니다. 각 영상이 차지하는 구간은 아래와 같습니다.
+
+${lines.join("\n")}
+
+[합본 사용 규칙]
+- 영상들이 붙어 있는 순서는 의미가 없습니다. 하나의 소재를 여러 각도에서 찍은 촬영본이라고 보고, 전체에서 가장 좋은 컷을 고르세요.
+- 한 영상에서만 몰아서 고르지 말고, 영상마다 좋은 장면이 있으면 고르게 섞어 쓰세요.
+- 컷 하나는 반드시 한 영상 구간 안에서 시작하고 끝나야 합니다. 위 경계를 넘는 컷은 만들지 마세요.
+- 서로 다른 영상에 거의 같은 장면이 있으면 더 선명하고 안정적인 쪽 하나만 쓰세요.
 `;
 }
 
@@ -1973,8 +2000,9 @@ async function requestCutsWithGemini(
   jobId?: string,
   videoDuration?: number,
   sceneChunks: SceneChunk[] = [],
+  sourceParts: SourcePartRange[] = [],
 ) {
-  const prompt = `${loadPrompt("shortform-cuts.txt", storeInfo)}${buildSceneChunkPrompt(sceneChunks, storeInfo)}`;
+  const prompt = `${loadPrompt("shortform-cuts.txt", storeInfo)}${buildSceneChunkPrompt(sceneChunks, storeInfo)}${buildSourcePartsPrompt(sourceParts)}`;
   const uploaded = await uploadVideoAndWaitUntilActive(ai, videoPath);
 
   console.log("[Gemini] 컷 분석 요청");
@@ -2253,6 +2281,7 @@ export async function analyzeCutsWithGemini(
   jobId?: string,
   videoDuration?: number,
   sceneChunks: SceneChunk[] = [],
+  sourceParts: SourcePartRange[] = [],
 ): Promise<AnalysisSegment[]> {
   if (!process.env.GEMINI_API_KEY) {
     throw new Error("GEMINI_API_KEY가 없습니다.");
@@ -2273,6 +2302,7 @@ export async function analyzeCutsWithGemini(
     jobId,
     videoDuration,
     sceneChunks,
+    sourceParts,
   );
 }
 

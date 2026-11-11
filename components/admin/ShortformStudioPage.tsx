@@ -283,6 +283,7 @@ export default function ShortformStudioPage() {
     dragOver,
     setDragOver,
     pickedFile,
+    pickedFiles,
     analysisFile,
     setAnalysisFile,
     subtitleFile,
@@ -423,8 +424,9 @@ export default function ShortformStudioPage() {
         ref={fileRef}
         type="file"
         accept="video/*"
+        multiple={resumeFrom === "full"}
         className="hidden"
-        onChange={(event) => pickFile(event.target.files?.[0])}
+        onChange={(event) => pickFile(event.target.files)}
       />
       <input
         ref={analysisRef}
@@ -572,7 +574,7 @@ export default function ShortformStudioPage() {
                   onDrop={(event) => {
                     event.preventDefault();
                     setDragOver(false);
-                    pickFile(event.dataTransfer.files?.[0]);
+                    pickFile(event.dataTransfer.files);
                   }}
                   className={[
                     "flex min-h-[82px] items-center gap-3 rounded-[14px] border border-dashed p-3 text-left transition",
@@ -586,10 +588,14 @@ export default function ShortformStudioPage() {
                   </span>
                   <span className="min-w-0">
                     <span className="block truncate text-[13px] font-semibold text-[#111]">
-                      {pickedFile?.name || "원본 영상"}
+                      {pickedFiles.length > 1
+                        ? `영상 ${pickedFiles.length}개 · ${pickedFiles[0].name} 외 ${pickedFiles.length - 1}개`
+                        : pickedFile?.name || "원본 영상"}
                     </span>
                     <span className="mt-1 block text-[11px] text-[#999]">
-                      MP4 / MOV / WEBM
+                      {resumeFrom === "full"
+                        ? "MP4 / MOV / WEBM · 같은 주제 영상 여러 개 선택 가능"
+                        : "MP4 / MOV / WEBM"}
                     </span>
                   </span>
                 </button>

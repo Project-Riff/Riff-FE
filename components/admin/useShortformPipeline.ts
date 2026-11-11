@@ -184,7 +184,9 @@ export function useShortformPipeline() {
   const pollingStoppedRef = useRef(false);
 
   const [dragOver, setDragOver] = useState(false);
-  const [pickedFile, setPickedFile] = useState<File | null>(null);
+  const [pickedFiles, setPickedFiles] = useState<File[]>([]);
+  const pickedFile = pickedFiles[0] ?? null;
+  const setPickedFile = (file: File | null) => setPickedFiles(file ? [file] : []);
   const [analysisFile, setAnalysisFile] = useState<File | null>(null);
   const [subtitleFile, setSubtitleFile] = useState<File | null>(null);
   const [ttsFile, setTtsFile] = useState<File | null>(null);
@@ -223,14 +225,29 @@ export function useShortformPipeline() {
     setStoreInfo((prev) => ({ ...prev, [key]: value }));
   };
 
-  const pickFile = (file?: File | null) => {
-    if (!file) return;
-    setPickedFile(file);
+  const pickFile = (input?: File | FileList | File[] | null) => {
+    if (!input) return;
+
+    const files = (input instanceof File ? [input] : Array.from(input)).filter(
+      (file) => file.type.startsWith("video/") || /\.(mp4|mov|webm|m4v)$/i.test(file.name),
+    );
+
+    if (files.length === 0) return;
+
+    setPickedFiles(files);
     setError("");
 
-    if (file.size >= STREAM_UPLOAD_THRESHOLD_BYTES) {
+    const largeFiles = files.filter(
+      (file) => file.size >= STREAM_UPLOAD_THRESHOLD_BYTES,
+    );
+
+    if (largeFiles.length > 0) {
       setUploadNotice(
-        `대용량 영상(${(file.size / 1024 / 1024 / 1024).toFixed(2)}GB)입니다. 업로드 후 자동으로 압축을 진행합니다. 이 과정은 다소 시간이 걸릴 수 있습니다.`,
+        `대용량 영상 ${largeFiles.length}개가 있습니다. 업로드 후 자동으로 압축을 진행합니다. 이 과정은 다소 시간이 걸릴 수 있습니다.`,
+      );
+    } else if (files.length > 1) {
+      setUploadNotice(
+        `영상 ${files.length}개를 하나의 쇼츠로 합칩니다. 순서는 자동으로 정해집니다.`,
       );
     } else {
       setUploadNotice("");
@@ -366,6 +383,14 @@ export function useShortformPipeline() {
 
       let uploadRes: Response;
 
+      const isMultiVideoUpload =
+        resumeFrom === "full" &&
+        pickedFiles.length > 1 &&
+        !analysisFile &&
+        !subtitleFile &&
+        !ttsFile &&
+        !bodyFile;
+
       const shouldUseRawVideoUpload =
         resumeFrom === "full" &&
         !!pickedFile &&
@@ -375,7 +400,50 @@ export function useShortformPipeline() {
         !ttsFile &&
         !bodyFile;
 
-      if (shouldUseRawVideoUpload && pickedFile) {
+      if (isMultiVideoUpload) {
+        // 영상마다 스트림으로 올린다. 첫 파일이 job을 만들고 나머지는 같은 job에 붙는다.
+        let multiJobId = "";
+        let lastRes: Response | null = null;
+
+        for (let index = 0; index < pickedFiles.length; index += 1) {
+          const file = pickedFiles[index];
+
+          setUploadNotice(
+            `영상 ${index + 1}/${pickedFiles.length} 업로드 중 · ${file.name}`,
+          );
+
+          const res = await fetch("/api/local-upload", {
+            method: "POST",
+            headers: {
+              "Content-Type": file.type || "application/octet-stream",
+              "x-raw-video-upload": "1",
+              "x-source-name": encodeURIComponent(file.name),
+              "x-resume-from": resumeFrom,
+              "x-store-info": encodeURIComponent(JSON.stringify(storeInfo)),
+              "x-file-size": String(file.size),
+              "x-part-total": String(pickedFiles.length),
+              ...(multiJobId ? { "x-append-job-id": multiJobId } : {}),
+            },
+            body: file,
+          });
+
+          if (!res.ok) {
+            const data = await res.json().catch(() => ({}));
+            throw new Error(
+              data.error || `영상 ${index + 1} (${file.name}) 업로드 실패`,
+            );
+          }
+
+          if (!multiJobId) {
+            const data = await res.clone().json().catch(() => ({}));
+            multiJobId = data.jobId;
+          }
+
+          lastRes = res;
+        }
+
+        uploadRes = lastRes as Response;
+      } else if (shouldUseRawVideoUpload && pickedFile) {
         setUploadNotice(
           "대용량 영상을 업로드 중입니다. 서버에 저장한 뒤 자동 압축을 시작합니다. 완료까지 잠시만 기다려주세요.",
         );
@@ -418,7 +486,11 @@ export function useShortformPipeline() {
 
       setJobId(uploadData.jobId);
 
-      if (uploadData.compressed) {
+      if (isMultiVideoUpload) {
+        setUploadNotice(
+          `영상 ${pickedFiles.length}개 업로드 완료. 하나로 합쳐서 쇼츠를 만듭니다.`,
+        );
+      } else if (uploadData.compressed) {
         setUploadNotice(
           "대용량 원본을 감지해 서버에서 압축본을 생성했습니다. 현재 압축본 기준으로 분석을 이어갑니다.",
         );
@@ -460,6 +532,7 @@ export function useShortformPipeline() {
     dragOver,
     setDragOver,
     pickedFile,
+    pickedFiles,
     setPickedFile,
     analysisFile,
     setAnalysisFile,

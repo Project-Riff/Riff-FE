@@ -94,6 +94,13 @@ export interface JobArtifacts {
   compressedPath?: string;
   sourceUrl?: string;
   sceneChunksPath?: string;
+  mergedSourcePath?: string;
+  sourcePartRanges?: Array<{
+    index: number;
+    name: string;
+    start: number;
+    end: number;
+  }>;
   analysisPath?: string;
   subtitlePath?: string;
   subtitleUrl?: string;
@@ -140,6 +147,8 @@ export interface Job {
 
   sourcePath?: string;
   sourceUrl?: string;
+  /** 같은 주제 영상 여러 개를 올렸을 때 각 원본 파일. 파이프라인 시작 시 하나로 합친다. */
+  sourceParts?: Array<{ path: string; name: string }>;
 
   storeInfo?: StoreInfo;
 

@@ -12,6 +12,9 @@ import {
   extractAudioForTranscription,
   ensureVerticalVideo,
   muxOverlayWithOriginalAudio,
+  mergeSourceVideos,
+  clampSegmentsToSourceParts,
+  SourcePartRange,
 } from "./ffmpeg";
 import {
   analyzeCutsWithGemini,
@@ -536,6 +539,48 @@ export async function runRealPipeline(jobId: string) {
 
     let sourceMeta: Awaited<ReturnType<typeof probeVideo>> | undefined;
     let sceneChunks: Awaited<ReturnType<typeof detectStableSceneChunks>> = [];
+    let sourcePartRanges: SourcePartRange[] = job.artifacts?.sourcePartRanges ?? [];
+
+    // 같은 주제 영상을 여러 개 올렸으면 먼저 하나로 합쳐 이후 단계는 영상 1개처럼 처리한다.
+    // 붙는 순서는 상관없다: 컷은 Gemini가 전체에서 고르고, 배치는 구성(훅→위치→디테일→엔딩) 순으로 정해진다.
+    if (
+      job.sourceParts &&
+      job.sourceParts.length > 1 &&
+      (resumeFrom === "full" ||
+        resumeFrom === "analysis" ||
+        !fs.existsSync(paths.mergedSourcePath))
+    ) {
+      await patchJob(jobId, {
+        stage: "probing",
+        progress: 6,
+        message: `영상 ${job.sourceParts.length}개 합치는 중`,
+        error: undefined,
+      });
+      await pushJobLog(jobId, "probing", 6, `영상 ${job.sourceParts.length}개 합치는 중`);
+
+      sourcePartRanges = await mergeSourceVideos(
+        job.sourceParts,
+        paths.mergedSourcePath,
+        paths.sourcePartsDir,
+      );
+
+      job.sourcePath = paths.mergedSourcePath;
+
+      await patchJob(jobId, {
+        sourcePath: paths.mergedSourcePath,
+        artifacts: {
+          mergedSourcePath: paths.mergedSourcePath,
+          sourcePartRanges,
+        },
+      });
+
+      await pushJobLog(
+        jobId,
+        "probing",
+        7,
+        `영상 ${sourcePartRanges.length}개 합치기 완료 (총 ${sourcePartRanges[sourcePartRanges.length - 1].end.toFixed(1)}초)`,
+      );
+    }
 
     if (
       resumeFrom !== "body" &&
@@ -581,7 +626,9 @@ export async function runRealPipeline(jobId: string) {
 
       await pushJobLog(jobId, "probing", 18, "안정 구간(scene chunk) 분석 중");
 
-      sceneChunks = await detectStableSceneChunks(job.sourcePath);
+      sceneChunks = await detectStableSceneChunks(job.sourcePath, {
+        forcedBoundaries: sourcePartRanges.slice(1).map((range) => range.start),
+      });
 
       fs.writeFileSync(
         paths.sceneChunksPath,
@@ -653,12 +700,16 @@ export async function runRealPipeline(jobId: string) {
         "Gemini 전체 영상 업로드 및 분석 시작",
       );
 
-      const segments = await analyzeCutsWithGemini(
-        job.sourcePath,
-        job.storeInfo,
-        jobId,
-        sourceMeta?.duration,
-        sceneChunks,
+      const segments = clampSegmentsToSourceParts(
+        await analyzeCutsWithGemini(
+          job.sourcePath,
+          job.storeInfo,
+          jobId,
+          sourceMeta?.duration,
+          sceneChunks,
+          sourcePartRanges,
+        ),
+        sourcePartRanges,
       );
       analysis = createAnalysisSkeleton(segments, job.storeInfo);
       regeneratedAnalysis = true;

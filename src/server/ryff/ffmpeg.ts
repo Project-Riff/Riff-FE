@@ -257,9 +257,15 @@ export async function detectStableSceneChunks(
   options: {
     sceneThreshold?: number;
     minChunkDuration?: number;
+    /** 여러 영상을 이어 붙였을 때 파일이 바뀌는 지점. 장면 전환과 상관없이 반드시 끊는다. */
+    forcedBoundaries?: number[];
   } = {},
 ): Promise<SceneChunk[]> {
-  const { sceneThreshold = 0.24, minChunkDuration = 2.2 } = options;
+  const {
+    sceneThreshold = 0.24,
+    minChunkDuration = 2.2,
+    forcedBoundaries = [],
+  } = options;
   const meta = await probeVideo(videoPath);
   const duration = meta.duration;
 
@@ -284,8 +290,7 @@ export async function detectStableSceneChunks(
   );
   const sceneTimes = Array.from(
     new Set(
-      matches
-        .map((match) => Number(match[1]))
+      [...matches.map((match) => Number(match[1])), ...forcedBoundaries]
         .filter(
           (time) =>
             Number.isFinite(time) &&
@@ -863,6 +868,156 @@ export async function ensureVerticalVideo(
   ]);
 
   return probeVideo(outputPath);
+}
+
+export type SourcePartRange = {
+  index: number;
+  name: string;
+  start: number;
+  end: number;
+};
+
+const MERGE_FPS = 30;
+
+/**
+ * 같은 주제의 영상 여러 개를 하나의 원본으로 이어 붙인다.
+ * 해상도·fps·오디오 규격이 제각각이라 먼저 같은 규격(1080x1920, 30fps, 48k 스테레오)으로
+ * 맞춘 뒤 스트림 복사로 이어 붙이고, 각 영상이 차지하는 구간을 돌려준다.
+ */
+export async function mergeSourceVideos(
+  parts: Array<{ path: string; name: string }>,
+  outputPath: string,
+  workDir: string,
+): Promise<SourcePartRange[]> {
+  if (parts.length === 0) {
+    throw new Error("합칠 영상이 없습니다.");
+  }
+
+  fs.mkdirSync(workDir, { recursive: true });
+  ensureParentDir(outputPath);
+
+  const normalizedPaths: string[] = [];
+  const ranges: SourcePartRange[] = [];
+  let cursor = 0;
+
+  for (let index = 0; index < parts.length; index += 1) {
+    const part = parts[index];
+    const meta = await probeVideo(part.path);
+    const normalizedPath = path.join(workDir, `part_${index + 1}.mp4`);
+    const videoFilter = `${buildVerticalCoverFilter()},fps=${MERGE_FPS},format=yuv420p`;
+
+    // 소리가 없는 영상도 있으므로, 그런 경우 무음 트랙을 넣어 concat이 깨지지 않게 한다.
+    const inputArgs = meta.hasAudio
+      ? ["-i", part.path]
+      : [
+          "-i",
+          part.path,
+          "-f",
+          "lavfi",
+          "-i",
+          "anullsrc=channel_layout=stereo:sample_rate=48000",
+        ];
+    const mapArgs = meta.hasAudio
+      ? ["-map", "0:v:0", "-map", "0:a:0"]
+      : ["-map", "0:v:0", "-map", "1:a:0", "-shortest"];
+
+    await runCommand("ffmpeg", [
+      "-y",
+      ...inputArgs,
+      ...mapArgs,
+      "-vf",
+      videoFilter,
+      "-c:v",
+      "libx264",
+      "-preset",
+      "veryfast",
+      "-crf",
+      "20",
+      "-c:a",
+      "aac",
+      "-b:a",
+      "192k",
+      "-ar",
+      "48000",
+      "-ac",
+      "2",
+      normalizedPath,
+    ]);
+
+    const normalizedMeta = await probeVideo(normalizedPath);
+    const start = Number(cursor.toFixed(3));
+    const end = Number((cursor + normalizedMeta.duration).toFixed(3));
+
+    ranges.push({ index, name: part.name, start, end });
+    normalizedPaths.push(normalizedPath);
+    cursor = end;
+  }
+
+  const listPath = path.join(workDir, "concat-list.txt");
+  fs.writeFileSync(
+    listPath,
+    normalizedPaths
+      .map((filePath) => `file '${filePath.replace(/'/g, "'\\''")}'`)
+      .join("\n"),
+    "utf-8",
+  );
+
+  await runCommand("ffmpeg", [
+    "-y",
+    "-f",
+    "concat",
+    "-safe",
+    "0",
+    "-i",
+    listPath,
+    "-c",
+    "copy",
+    "-movflags",
+    "+faststart",
+    outputPath,
+  ]);
+
+  return ranges;
+}
+
+/**
+ * Gemini가 고른 컷이 두 영상의 경계에 걸치면 한 클립에 다른 영상이 섞인다.
+ * 컷 대부분이 들어있는 영상 쪽으로 잘라 한 영상 안에 머물게 한다.
+ */
+export function clampSegmentsToSourceParts<T extends { start: number; end: number }>(
+  segments: T[],
+  ranges: SourcePartRange[],
+): T[] {
+  if (ranges.length <= 1) return segments;
+
+  return segments.map((segment) => {
+    let best = ranges[0];
+    let bestOverlap = -1;
+
+    for (const range of ranges) {
+      const overlap =
+        Math.min(segment.end, range.end) - Math.max(segment.start, range.start);
+
+      if (overlap > bestOverlap) {
+        bestOverlap = overlap;
+        best = range;
+      }
+    }
+
+    // 경계 프레임이 섞이지 않도록 아주 조금 안쪽으로 붙인다.
+    const start = Math.max(segment.start, best.start + 0.05);
+    const end = Math.min(segment.end, best.end - 0.05);
+
+    if (end - start < 0.5) {
+      return segment;
+    }
+
+    return {
+      ...segment,
+      start: Number(start.toFixed(3)),
+      end: Number(end.toFixed(3)),
+    };
+  });
 }
 
 /**

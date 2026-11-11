@@ -1,9 +1,10 @@
 import { NextResponse } from "next/server";
 import fs from "fs";
+import path from "path";
 import { Readable } from "stream";
 import { ensureJobDirs } from "@/src/server/ryff/local-paths";
 import { createJobId, now, sanitizeFilename } from "@/src/server/ryff/utils";
-import { saveJob } from "@/src/server/ryff/job-store";
+import { getJob, saveJob } from "@/src/server/ryff/job-store";
 import { Job } from "@/src/server/ryff/types";
 import { compressVideoForAnalysis } from "@/src/server/ryff/ffmpeg";
 
@@ -44,10 +45,31 @@ export async function POST(request: Request) {
         ) as Job["storeInfo"];
       }
 
-      const jobId = createJobId();
+      // 여러 영상 업로드: 첫 파일이 job을 만들고, 나머지는 x-append-job-id로 같은 job에 붙인다.
+      const appendJobId = request.headers.get("x-append-job-id")?.trim();
+      const partTotal = Number(request.headers.get("x-part-total") || "1");
+      const appendJob = appendJobId ? await getJob(appendJobId) : undefined;
+
+      if (appendJobId && !appendJob) {
+        return NextResponse.json(
+          { error: "영상을 추가할 작업을 찾지 못했습니다." },
+          { status: 404 },
+        );
+      }
+
+      const jobId = appendJob?.id ?? createJobId();
       const paths = ensureJobDirs(jobId);
       const ext = sourceName.split(".").pop() || "mp4";
-      const originalPath = paths.sourceOriginalPath.replace(/\.mp4$/, `.${ext}`);
+      const partIndex = (appendJob?.sourceParts?.length ?? 0) + 1;
+      const isMultiPart = Boolean(appendJob) || partTotal > 1;
+
+      if (isMultiPart) {
+        fs.mkdirSync(paths.sourcePartsDir, { recursive: true });
+      }
+
+      const originalPath = isMultiPart
+        ? path.join(paths.sourcePartsDir, `original_${partIndex}.${ext}`)
+        : paths.sourceOriginalPath.replace(/\.mp4$/, `.${ext}`);
 
       if (!request.body) {
         return NextResponse.json(
@@ -70,7 +92,9 @@ export async function POST(request: Request) {
       let compressedPath: string | undefined;
 
       if (declaredSize >= COMPRESS_THRESHOLD_BYTES) {
-        compressedPath = paths.compressedPath;
+        compressedPath = isMultiPart
+          ? path.join(paths.sourcePartsDir, `compressed_${partIndex}.mp4`)
+          : paths.compressedPath;
         console.log(
           `[local-upload] 대용량 파일 감지 ${(declaredSize / 1024 / 1024).toFixed(1)}MB -> 압축 시작`,
         );
@@ -78,11 +102,36 @@ export async function POST(request: Request) {
         targetPath = compressedPath;
       }
 
+      if (appendJob) {
+        const sourceParts = [
+          ...(appendJob.sourceParts ?? []),
+          { path: targetPath, name: sourceName },
+        ];
+
+        await saveJob({
+          ...appendJob,
+          updatedAt: now(),
+          sourceParts,
+          sourceName: `${appendJob.sourceParts?.[0]?.name ?? appendJob.sourceName} 외 ${sourceParts.length - 1}개`,
+          message: `영상 ${sourceParts.length}개 업로드 완료`,
+        });
+
+        return NextResponse.json({
+          jobId,
+          sourceName,
+          partCount: sourceParts.length,
+          compressed: Boolean(compressedPath),
+        });
+      }
+
       const job: Job = {
         id: jobId,
         stage: "uploaded",
         progress: 5,
         message: compressedPath ? "업로드 및 압축 완료" : "업로드 완료",
+        sourceParts: isMultiPart
+          ? [{ path: targetPath, name: sourceName }]
+          : undefined,
         createdAt: now(),
         updatedAt: now(),
         sourceName,
