@@ -2,7 +2,7 @@ import fs from "fs";
 import path from "path";
 import { Job, JobLog, Stage } from "./types";
 import { now } from "./utils";
-import { ensureJobDirs } from "./local-paths";
+
 
 const jobs = new Map<string, Job>();
 
@@ -72,9 +72,30 @@ export function listJobs() {
   return all.sort((a, b) => b.createdAt - a.createdAt);
 }
 
+/**
+ * 상태·로그 파일 경로. 작업 폴더만 만든다.
+ * (ensureJobDirs는 clips 같은 하위 폴더까지 만들어서, 정리 작업이 지운 폴더가 되살아났다)
+ */
+function jobFiles(id: string, create = true) {
+  const jobRoot = path.join(process.cwd(), "storage", "jobs", id);
+  if (create) fs.mkdirSync(jobRoot, { recursive: true });
+  return {
+    statusPath: path.join(jobRoot, "status.json"),
+    logsPath: path.join(jobRoot, "logs.jsonl"),
+  };
+}
+
+/** 작업 ID 형식. 경로에 쓰이므로 ../ 같은 값이 들어오지 않게 막는다. */
+export function isValidJobId(id: string) {
+  return /^[A-Za-z0-9_-]{6,64}$/.test(id);
+}
+
 export async function getJob(id: string) {
+  if (!isValidJobId(id)) return undefined;
+
   try {
-    const { statusPath, logsPath } = ensureJobDirs(id);
+    // 조회만 할 때는 폴더를 만들지 않는다. (없는 ID로 조회해도 빈 폴더가 생기던 문제)
+    const { statusPath, logsPath } = jobFiles(id, false);
 
     if (fs.existsSync(statusPath)) {
       const raw = fs.readFileSync(statusPath, "utf-8");
@@ -142,7 +163,7 @@ export async function patchJob(id: string, patch: Partial<Job>) {
   });
 
   if (patch.logs) {
-    const { logsPath } = ensureJobDirs(id);
+    const { logsPath } = jobFiles(id);
     writeJobLogs(logsPath, next.logs ?? []);
   }
 
@@ -187,7 +208,7 @@ export async function pushJobLog(
     logs: nextLogs,
   });
 
-  const { logsPath } = ensureJobDirs(id);
+  const { logsPath } = jobFiles(id);
   appendJobLog(logsPath, logEntry);
 
   jobs.set(id, next);
@@ -197,7 +218,7 @@ export async function pushJobLog(
 }
 
 async function persistJob(job: Job) {
-  const { statusPath } = ensureJobDirs(job.id);
+  const { statusPath } = jobFiles(job.id);
   const normalized = normalizeJob(job);
   const statusOnly = stripLogs(normalized);
 

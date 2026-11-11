@@ -7,6 +7,7 @@ import { createJobId, now, sanitizeFilename } from "@/src/server/ryff/utils";
 import { getJob, saveJob } from "@/src/server/ryff/job-store";
 import { Job } from "@/src/server/ryff/types";
 import { compressVideoForAnalysis } from "@/src/server/ryff/ffmpeg";
+import { isAdminRequest } from "@/lib/admin-auth";
 
 const COMPRESS_THRESHOLD_BYTES = 1024 * 1024 * 1024;
 
@@ -23,6 +24,11 @@ function getUploadDebugMeta(request: Request) {
 }
 
 export async function POST(request: Request) {
+  // 미들웨어를 거치지 않는 경로라 여기서 직접 확인한다. (미들웨어는 요청 본문을 10MB에서 자른다)
+  if (!(await isAdminRequest(request))) {
+    return NextResponse.json({ error: "관리자 로그인이 필요합니다." }, { status: 401 });
+  }
+
   const uploadDebugMeta = getUploadDebugMeta(request);
 
   try {

@@ -7,7 +7,9 @@ function isAdminApi(pathname: string) {
     pathname.startsWith("/api/admin/") ||
     pathname === "/api/local-upload" ||
     pathname === "/api/jobs" ||
-    pathname.startsWith("/api/jobs/")
+    pathname.startsWith("/api/jobs/") ||
+    pathname === "/api/batches" ||
+    pathname.startsWith("/api/batches/")
   );
 }
 
@@ -48,8 +50,12 @@ export const config = {
     "/admin",
     "/admin-login",
     "/api/admin/:path*",
-    "/api/local-upload",
+    // 영상 업로드 경로(/api/local-upload, /api/batches/:id/files)는 여기서 빼고 라우트 안에서 인증한다.
+    // 미들웨어를 거치면 요청 본문이 10MB에서 잘리기 때문이다.
     "/api/jobs",
     "/api/jobs/:path*",
+    "/api/batches",
+    "/api/batches/:id",
+    "/api/batches/:id/start",
   ],
 };
