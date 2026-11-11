@@ -8,7 +8,8 @@
     "start": "next start",
     "lint": "next lint",
     "remotion:studio": "remotion studio remotion/index.ts",
-    "remotion:render": "remotion render remotion/index.ts SeoulSwing out/remotion-seoul.mp4"
+    "remotion:render": "remotion render remotion/index.ts SeoulSwing out/remotion-seoul.mp4",
+    "test": "vitest run"
   },
   "dependencies": {
     "@google/genai": "^2.8.0",
@@ -31,7 +32,8 @@
     "postcss": "^8.5.3",
     "remotion": "^4.0.481",
     "tailwindcss": "^3.4.17",
-    "typescript": "^5.8.3"
+    "typescript": "^5.8.3",
+    "vitest": "^3.2.4"
   },
   "overrides": {
     "protobufjs": "7.6.4"
