@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ArrowRight, Film, Instagram, Smartphone } from "lucide-react";
+import { ArrowRight, Film, Instagram, Layers, Smartphone } from "lucide-react";
 
 const adminMenus = [
   {
@@ -8,6 +8,13 @@ const adminMenus = [
     desc: "영상 넣고 바로 만들기",
     image: "/card1.jpg",
     icon: Film,
+  },
+  {
+    href: "/admin/batch",
+    title: "여러 가게 한 번에",
+    desc: "섞어 넣으면 가게별로 알아서",
+    image: "/card4.jpg",
+    icon: Layers,
   },
   {
     href: "/admin/m",

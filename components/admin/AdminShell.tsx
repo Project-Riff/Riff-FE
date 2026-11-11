@@ -9,6 +9,7 @@ import {
   Film,
   Home,
   Instagram,
+  Layers,
   Smartphone,
 } from "lucide-react";
 import { ReactNode, useState } from "react";
@@ -23,6 +24,11 @@ const adminLinks = [
     href: "/admin/shortform-studio",
     label: "숏폼 제작",
     icon: Film,
+  },
+  {
+    href: "/admin/batch",
+    label: "여러 가게 한 번에",
+    icon: Layers,
   },
   {
     href: "/admin/m",
