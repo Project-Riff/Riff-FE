@@ -163,3 +163,10 @@ export function formatAddressTitle(address: string | undefined, display?: string
 
   return getProvince(normalized);
 }
+
+/** 영상 완성 후 인스타 처리 방식 */
+export const PUBLISH_MODE_OPTIONS = [
+  { id: "manual", label: "확인 후 직접 게시" },
+  { id: "now", label: "완성되면 바로 게시" },
+  { id: "slot", label: "다음 게시 시간대에 예약" },
+] as const;

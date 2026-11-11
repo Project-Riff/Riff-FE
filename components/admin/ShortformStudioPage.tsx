@@ -3,7 +3,6 @@
 import {
   ArrowUpRight,
   CheckCircle2,
-  Clipboard,
   Download,
   FileJson,
   FileText,
@@ -17,13 +16,14 @@ import {
   Volume2,
 } from "lucide-react";
 import Lottie from "lottie-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { THUMBNAIL_FONTS, getThumbnailFont } from "@/lib/thumbnail-fonts";
 import {
   ADDRESS_DISPLAY_OPTIONS,
   SFX_OPTIONS,
   SOURCE_AUDIO_OPTIONS,
   CONTENT_TYPES,
+  PUBLISH_MODE_OPTIONS,
   formatAddressTitle,
   getAddressDisplay,
   getToggle,
@@ -34,6 +34,7 @@ import {
   STAGE_LABELS,
   useShortformPipeline,
 } from "@/components/admin/useShortformPipeline";
+import InstagramPublishPanel from "@/components/admin/InstagramPublishPanel";
 import loadingAnimation from "@/public/lottie/loading.json";
 
 const resumeOptions: Array<{ value: ResumeFrom; label: string }> = [
@@ -268,11 +269,34 @@ function Panel({
 }
 
 export default function ShortformStudioPage() {
+  const [igAccounts, setIgAccounts] = useState<Array<{ id: string; label: string }>>([]);
+  const [igDefaultAccountId, setIgDefaultAccountId] = useState("");
+  const [defaultPublishMode, setDefaultPublishMode] = useState("manual");
+
+  useEffect(() => {
+    fetch("/api/admin/instagram", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!data) return;
+        setIgDefaultAccountId(data.defaultAccountId ?? "");
+        if (data.defaultPublishMode) {
+          // 업로드 화면 기본값을 서버 설정(INSTAGRAM_AUTO_PUBLISH)과 맞춘다.
+          setDefaultPublishMode(data.defaultPublishMode);
+        }
+        setIgAccounts(
+          (data.accounts ?? []).map((account: { id: string; name: string; username?: string }) => ({
+            id: account.id,
+            label: account.username ? `${account.name} (@${account.username})` : account.name,
+          })),
+        );
+      })
+      .catch(() => {});
+  }, []);
+
   const [selectedThumbnailIndex, setSelectedThumbnailIndex] = useState<
     number | null
   >(null);
   const [isThumbnailPickerOpen, setIsThumbnailPickerOpen] = useState(false);
-  const [captionCopied, setCaptionCopied] = useState(false);
 
   const {
     fileRef,
@@ -485,6 +509,12 @@ export default function ShortformStudioPage() {
                   )}
                 />
                 <Field
+                  label="영업시간"
+                  value={storeInfo.businessHours || ""}
+                  placeholder="예: 매일 11:00-21:00, 월 휴무 (본문에 들어가요)"
+                  onChange={(value) => updateStoreField("businessHours", value)}
+                />
+                <Field
                   label="부제"
                   value={storeInfo.subtitle}
                   placeholder="짧은 소개"
@@ -507,6 +537,20 @@ export default function ShortformStudioPage() {
                   placeholder={getContentType(storeInfo.contentType).placeholder}
                   onChange={(value) => updateStoreField("strengths", value)}
                 />
+                <SelectField
+                  label="인스타 게시"
+                  value={storeInfo.publishMode || defaultPublishMode}
+                  options={PUBLISH_MODE_OPTIONS}
+                  onChange={(value) => updateStoreField("publishMode", value)}
+                />
+                {igAccounts.length > 1 ? (
+                  <SelectField
+                    label="인스타 계정"
+                    value={storeInfo.instagramAccountId || igDefaultAccountId}
+                    options={igAccounts}
+                    onChange={(value) => updateStoreField("instagramAccountId", value)}
+                  />
+                ) : null}
                 <Field
                   label="썸네일"
                   value={storeInfo.thumbnailTitle || ""}
@@ -875,35 +919,8 @@ export default function ShortformStudioPage() {
                 title="본문"
                 className="flex h-[360px] min-h-0 flex-col sm:h-[420px] lg:h-[480px] xl:h-auto"
               >
-                {job?.artifacts?.instagramCaption ? (
-                  <div className="flex min-h-0 flex-1 flex-col gap-3">
-                    <pre className="studio-scroll min-h-0 flex-1 overflow-y-auto whitespace-pre-wrap break-words rounded-[14px] border border-[#f0f0f0] bg-[#fafafa] p-3 font-[inherit] text-[12px] leading-5 text-[#555]">
-                      {job.artifacts.instagramCaption}
-                    </pre>
-
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        try {
-                          await navigator.clipboard.writeText(
-                            job.artifacts!.instagramCaption!,
-                          );
-                          setCaptionCopied(true);
-                          setTimeout(() => setCaptionCopied(false), 1600);
-                        } catch (copyError) {
-                          console.error("clipboard error:", copyError);
-                        }
-                      }}
-                      className="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-full border border-[#ededed] px-3 text-[12px] font-medium text-[#111]"
-                    >
-                      {captionCopied ? (
-                        <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
-                      ) : (
-                        <Clipboard className="h-3.5 w-3.5" />
-                      )}
-                      {captionCopied ? "복사됨" : "복사"}
-                    </button>
-                  </div>
+                {job && (job.artifacts?.instagramCaption || job.stage === "done") ? (
+                  <InstagramPublishPanel job={job} />
                 ) : (
                   <div className="flex min-h-0 flex-1 flex-col items-center justify-center rounded-[14px] border border-dashed border-[#ededed] bg-[#fafafa] text-[12px] text-[#aaa]">
                     <Volume2 className="mb-2 h-5 w-5" />

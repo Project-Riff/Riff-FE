@@ -35,7 +35,15 @@ export interface StoreInfo {
   sfx?: string;
   /** 자동 자막(STT) 교정표. "잘못 인식된 말 => 고칠 말"을 한 줄에 하나씩. */
   subtitleCorrections?: string;
+  /** 영업시간·휴무일. 본문의 "(영업 시간 및 휴무일)" 자리를 채운다. */
+  businessHours?: string;
+  /** 게시할 인스타 계정 ID (instagram-accounts 저장소). 비우면 기본 계정. */
+  instagramAccountId?: string;
+  /** 영상 완성 후 처리: manual=사람이 확인 후 게시, now=즉시 게시, slot=다음 게시 시간대에 예약 */
+  publishMode?: PublishMode;
 }
+
+export type PublishMode = "manual" | "now" | "slot";
 
 export interface Segment {
   start: number;
@@ -123,6 +131,7 @@ export interface JobArtifacts {
   thumbnailPreferredIndex?: number;
   menuName?: string;
   instagramCaption?: string;
+  instagramPublish?: InstagramPublishInfo;
   sfxDiagnostics?: Array<{
     presetId: string;
     matchedKeyword: string;
@@ -132,6 +141,33 @@ export interface JobArtifacts {
     volume: number;
     trimToSec: number;
   }>;
+}
+
+export interface InstagramInsights {
+  views?: number;
+  reach?: number;
+  likes?: number;
+  comments?: number;
+  saved?: number;
+  shares?: number;
+  totalInteractions?: number;
+  fetchedAt?: number;
+}
+
+export interface InstagramPublishInfo {
+  status?: "scheduled" | "uploading" | "processing" | "published" | "error";
+  accountId?: string;
+  scheduledAt?: number;
+  containerId?: string;
+  mediaId?: string;
+  permalink?: string;
+  videoUrl?: string;
+  /** 실제로 게시된 본문 (주소 자리 채운 뒤) */
+  caption?: string;
+  error?: string;
+  publishedAt?: number;
+  updatedAt?: number;
+  insights?: InstagramInsights;
 }
 
 export interface Job {
@@ -155,6 +191,10 @@ export interface Job {
   analysis?: AnalysisResult;
   artifacts?: JobArtifacts;
   logs?: JobLog[];
+
+  /** 텔레그램 봇으로 들어온 작업이면 결과를 돌려보낼 채팅 */
+  telegramChatId?: number;
+  origin?: "studio" | "mobile" | "telegram";
 
   // 나중에 중간 단계부터 재개할 때 사용
   resumeFrom?: ResumeFrom;

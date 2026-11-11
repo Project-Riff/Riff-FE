@@ -2,6 +2,7 @@ import { GoogleGenAI } from "@google/genai";
 import { getJob, patchJob, pushJobLog } from "./job-store";
 import { getContentAddress, getContentType } from "@/lib/shortform-options";
 import type { Job } from "./types";
+import { getTopPerformingCaptions } from "./instagram-performance";
 
 export async function generateInstagramCaption(jobId: string): Promise<string> {
   console.log(`[InstagramCaption] Starting for job=${jobId}`);
@@ -100,10 +101,26 @@ ${narration || "(없음)"}
 
   let caption = "";
 
+  // 같은 계정에서 반응이 좋았던 본문을 참고 예시로 붙여, 잘 된 말투·구조를 따라가게 한다.
+  const topCaptions = getTopPerformingCaptions(job.storeInfo?.instagramAccountId);
+  const feedbackBlock = topCaptions.length
+    ? `
+
+[참고: 이 계정에서 반응이 좋았던 본문]
+아래는 실제로 조회수·반응이 높았던 본문입니다. 내용은 베끼지 말고, 훅 문장 스타일·문장 길이·이모지 밀도·해시태그 구성처럼 반응을 만든 요소만 참고하세요. 위의 형식 규칙이 우선입니다.
+${topCaptions
+  .map(
+    (item, index) =>
+      `--- 예시 ${index + 1} (조회 ${item.insights.views ?? "-"}, 도달 ${item.insights.reach ?? "-"}, 저장 ${item.insights.saved ?? "-"})\n${item.caption}`,
+  )
+  .join("\n")}
+---`
+    : "";
+
   try {
     const response = await ai.models.generateContent({
       model: "gemini-2.5-flash",
-      contents: [{ text: promptText }],
+      contents: [{ text: promptText + feedbackBlock }],
     });
 
     caption = (response.text || "").trim();

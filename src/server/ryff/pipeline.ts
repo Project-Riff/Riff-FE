@@ -34,6 +34,7 @@ import {
   parseCorrections,
   transcribeAudio,
 } from "./stt";
+import { handleAutoPublish } from "./instagram-publish";
 import { generateInstagramCaption } from "./instagram-caption";
 import { generateThumbnail } from "./thumbnail";
 import { AnalysisResult, ResumeFrom, StoreInfo } from "./types";
@@ -479,6 +480,8 @@ async function runAutoSubtitlePipeline(jobId: string) {
   } catch (thumbnailError) {
     console.error("[AutoSubtitle] thumbnail generation failed:", thumbnailError);
   }
+
+  await handleAutoPublish(jobId);
 
   await patchJob(jobId, {
     stage: "done",
@@ -1127,6 +1130,8 @@ export async function runRealPipeline(jobId: string) {
     } catch (captionError) {
       console.error("[Pipeline] instagram caption generation failed:", captionError);
     }
+
+    await handleAutoPublish(jobId);
 
     await patchJob(jobId, {
       stage: "done",

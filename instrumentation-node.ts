@@ -21,4 +21,11 @@ export async function startServerTasks() {
   } catch (error) {
     console.error("[startup] 대기열 복구 실패:", error);
   }
+
+  try {
+    const { startScheduler } = await import("./src/server/ryff/scheduler");
+    startScheduler();
+  } catch (error) {
+    console.error("[startup] 스케줄러 시작 실패:", error);
+  }
 }

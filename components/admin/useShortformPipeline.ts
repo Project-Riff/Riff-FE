@@ -18,6 +18,9 @@ export type StoreInfo = {
   sourceAudio?: string;
   sfx?: string;
   subtitleCorrections?: string;
+  businessHours?: string;
+  instagramAccountId?: string;
+  publishMode?: string;
 };
 
 export type SubtitleItem = {
@@ -36,6 +39,26 @@ export type ResumeFrom =
   | "subtitle"
   | "tts"
   | "body";
+
+export type InstagramPublishResponse = {
+  status?: "scheduled" | "uploading" | "processing" | "published" | "error";
+  accountId?: string;
+  scheduledAt?: number;
+  mediaId?: string;
+  permalink?: string;
+  caption?: string;
+  error?: string;
+  publishedAt?: number;
+  insights?: {
+    views?: number;
+    reach?: number;
+    likes?: number;
+    comments?: number;
+    saved?: number;
+    shares?: number;
+    fetchedAt?: number;
+  };
+};
 
 export type JobResponse = {
   id: string;
@@ -71,6 +94,7 @@ export type JobResponse = {
     thumbnailPreferredIndex?: number;
     menuName?: string;
     instagramCaption?: string;
+    instagramPublish?: InstagramPublishResponse;
   };
   logs?: Array<{
     t: number;
