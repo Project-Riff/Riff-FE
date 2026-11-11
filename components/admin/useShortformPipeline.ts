@@ -19,6 +19,7 @@ export type StoreInfo = {
   sfx?: string;
   subtitleCorrections?: string;
   businessHours?: string;
+  storeName?: string;
   instagramAccountId?: string;
   publishMode?: string;
 };
@@ -95,6 +96,15 @@ export type JobResponse = {
     menuName?: string;
     instagramCaption?: string;
     instagramPublish?: InstagramPublishResponse;
+    review?: {
+      token: string;
+      status: "pending" | "approved" | "changes_requested";
+      createdAt: number;
+      decidedAt?: number;
+      comment?: string;
+    };
+    reelsCheck?: { ok: boolean; errors: string[]; warnings: string[]; checkedAt: number };
+    cleanup?: { intermediatesDeletedAt?: number; finalDeletedAt?: number };
   };
   logs?: Array<{
     t: number;

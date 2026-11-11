@@ -23,6 +23,28 @@ type Account = {
   tokenRefreshedAt?: number;
   tokenError?: string;
   tokenPreview: string;
+  bestTime?: {
+    slots: Array<{ hour: number; minute: number }> | null;
+    sampleSize: number;
+    needed?: number;
+  };
+};
+
+type ReviewRow = {
+  jobId: string;
+  title: string;
+  thumbnailUrl?: string;
+  path: string;
+  status: "pending" | "approved" | "changes_requested";
+  comment?: string;
+  createdAt: number;
+  decidedAt?: number;
+};
+
+type Cleanup = {
+  usage: { storageBytes: number; publicBytes: number };
+  preview?: { freedBytes: number; files: number; jobs: number; blobs: number };
+  report?: { freedBytes: number; files: number; jobs: number; blobs: number };
 };
 
 type Post = {
@@ -43,8 +65,15 @@ type Overview = {
   defaultAccountId?: string;
   accounts: Account[];
   posts: Post[];
-  queue: { running?: string; pending: string[] };
+  reviews: ReviewRow[];
+  publicBaseUrl: string;
+  queue: { runningAll: string[]; pending: string[]; concurrency: number };
 };
+
+function mb(bytes?: number) {
+  if (!bytes) return "0MB";
+  return bytes > 1024 ** 3 ? `${(bytes / 1024 ** 3).toFixed(1)}GB` : `${Math.round(bytes / 1024 ** 2)}MB`;
+}
 
 const MODE_LABEL: Record<string, string> = {
   manual: "확인 후 직접 게시",
@@ -82,12 +111,22 @@ export default function InstagramAdminPage() {
   const [data, setData] = useState<Overview | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState("");
+  const [cleanup, setCleanup] = useState<Cleanup | null>(null);
   const [draft, setDraft] = useState({ name: "", igUserId: "", accessToken: "", host: "graph.facebook.com" });
 
   const load = useCallback(async () => {
     const res = await fetch("/api/admin/instagram", { cache: "no-store" });
     if (res.ok) setData(await res.json());
   }, []);
+
+  const loadCleanup = useCallback(async () => {
+    const res = await fetch("/api/admin/cleanup", { cache: "no-store" });
+    if (res.ok) setCleanup(await res.json());
+  }, []);
+
+  useEffect(() => {
+    void loadCleanup();
+  }, [loadCleanup]);
 
   useEffect(() => {
     void load();
@@ -155,7 +194,10 @@ export default function InstagramAdminPage() {
         <h1 className="font-[var(--font-serif)] text-[24px] tracking-[-0.02em]">인스타 관리</h1>
         <p className="mt-1 text-[12px] text-[#777]">
           기본 게시 방식: {MODE_LABEL[data.defaultPublishMode] ?? data.defaultPublishMode} · 다음 게시 시간대 {fmt(data.nextSlot)} ·
-          대기열 {data.queue.running ? `만드는 중 1 + 대기 ${data.queue.pending.length}` : "비어 있음"}
+          대기열{" "}
+          {data.queue.runningAll.length
+            ? `만드는 중 ${data.queue.runningAll.length} + 대기 ${data.queue.pending.length} (동시 ${data.queue.concurrency}개)`
+            : "비어 있음"}
         </p>
       </div>
 
@@ -191,6 +233,13 @@ export default function InstagramAdminPage() {
                     {account.tokenRefreshedAt ? ` · ${fmt(account.tokenRefreshedAt)} 갱신` : ""}
                   </p>
                   {account.tokenError ? <p className="text-[11px] text-red-500">{account.tokenError}</p> : null}
+                  {account.bestTime ? (
+                    <p className="text-[11px] text-[#a24a12]">
+                      {account.bestTime.slots
+                        ? `반응 좋은 시간대 ${account.bestTime.slots.map((slot) => `${slot.hour}시`).join(", ")} (게시물 ${account.bestTime.sampleSize}개 기준) — 예약은 이 시간대로 잡혀요`
+                        : `추천 시간대 학습 중 (${account.bestTime.sampleSize}/${account.bestTime.needed ?? 8}개) — 그전까지는 기본 시간대로 예약`}
+                    </p>
+                  ) : null}
                 </div>
                 {account.id !== data.defaultAccountId ? (
                   <button type="button" className={smallBtn} disabled={!!busy} onClick={() => patchAccount(account.id, { action: "default" })}>
@@ -263,6 +312,37 @@ export default function InstagramAdminPage() {
             </p>
           </details>
         </div>
+      </Section>
+
+      <Section title={`고객 확인 (${data.reviews.filter((review) => review.status !== "approved").length} 대기·수정)`}>
+        {data.reviews.length === 0 ? (
+          <p className="text-[13px] text-[#999]">고객 확인 링크가 없어요. 결과 화면의 &quot;고객 확인 링크 만들기&quot;로 만들 수 있어요.</p>
+        ) : (
+          <div className="grid gap-2">
+            {data.reviews.map((review) => {
+              const link = `${data.publicBaseUrl || window.location.origin}${review.path}`;
+              return (
+                <div key={review.jobId} className="flex items-center gap-3 rounded-[12px] border border-[#f3f3f3] p-2">
+                  {review.thumbnailUrl ? <img src={review.thumbnailUrl} alt="" className="h-14 w-10 rounded-[8px] object-cover" /> : null}
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-[13px]">{review.title}</p>
+                    <p
+                      className={[
+                        "text-[12px]",
+                        review.status === "approved" ? "text-emerald-600" : review.status === "pending" ? "text-[#a24a12]" : "text-red-500",
+                      ].join(" ")}
+                    >
+                      {review.status === "approved" ? `승인 ${fmt(review.decidedAt)}` : review.status === "pending" ? `승인 대기 (${fmt(review.createdAt)} 보냄)` : `수정 요청: ${review.comment ?? ""}`}
+                    </p>
+                  </div>
+                  <button type="button" className={smallBtn} onClick={() => navigator.clipboard.writeText(link).catch(() => {})}>
+                    링크 복사
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        )}
       </Section>
 
       <Section title={`예약 (${scheduled.length})`}>
@@ -402,6 +482,54 @@ export default function InstagramAdminPage() {
           </div>
         </Section>
       ) : null}
+
+      <Section
+        title="저장 공간"
+        action={
+          <button
+            type="button"
+            className={smallBtn}
+            disabled={!!busy || !cleanup?.preview || (cleanup.preview.files === 0 && cleanup.preview.blobs === 0)}
+            onClick={async () => {
+              if (!window.confirm("보관 기간이 지난 원본·중간 파일과 게시 끝난 Blob 사본을 지울까요?")) return;
+              setBusy("cleanup");
+              try {
+                const res = await fetch("/api/admin/cleanup", { method: "POST" });
+                if (res.ok) {
+                  const body = await res.json();
+                  setCleanup({ usage: body.usage, preview: { freedBytes: 0, files: 0, jobs: 0, blobs: 0 }, report: body.report });
+                }
+              } finally {
+                setBusy("");
+              }
+            }}
+          >
+            {busy === "cleanup" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Trash2 className="h-3.5 w-3.5" />} 지금 정리
+          </button>
+        }
+      >
+        {cleanup ? (
+          <div className="grid gap-1 text-[12px] text-[#555]">
+            <p>
+              작업 파일 {mb(cleanup.usage.storageBytes)} · 결과물 {mb(cleanup.usage.publicBytes)}
+            </p>
+            {cleanup.report ? (
+              <p className="text-emerald-600">
+                방금 {mb(cleanup.report.freedBytes)} 비웠어요 (작업 {cleanup.report.jobs}개, Blob {cleanup.report.blobs}개)
+              </p>
+            ) : cleanup.preview ? (
+              <p>
+                지금 정리하면 {mb(cleanup.preview.freedBytes)} 비울 수 있어요 (작업 {cleanup.preview.jobs}개, Blob {cleanup.preview.blobs}개)
+              </p>
+            ) : null}
+            <p className="text-[11px] text-[#999]">
+              매일 자동 정리: 원본·중간 파일은 7일, 완성본·컷편집본은 게시 후 30일(미게시 90일) 보관. 예약·고객 확인 중인 작업은 건드리지 않아요.
+            </p>
+          </div>
+        ) : (
+          <Loader2 className="h-4 w-4 animate-spin text-[#999]" />
+        )}
+      </Section>
 
       <p className="flex items-center gap-1.5 text-[11px] text-[#999]">
         <CheckCircle2 className="h-3.5 w-3.5" />

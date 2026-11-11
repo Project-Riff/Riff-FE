@@ -129,9 +129,10 @@ const HELP = `영상을 보내면 릴스로 만들어 드려요.
 부제: 한 줄 컨셉
 특징: 강조할 점
 계정: 인스타 계정 이름
-게시: 확인 / 바로 / 예약
+게시: 확인 / 바로 / 예약 / 고객
 
 "게시"를 안 적으면 완성본을 먼저 보여드리고, 버튼으로 게시할지 고르실 수 있어요.
+"게시: 고객"이면 사장님께 보낼 확인 링크를 만들어 드려요. 승인되면 다음 시간대에 올라가요.
 명령어: /status 대기열, /accounts 인스타 계정 목록, /id 채팅 ID`;
 
 const CONTENT_ALIASES: Record<string, string> = {
@@ -147,6 +148,7 @@ const PUBLISH_ALIASES: Record<string, PublishMode> = {
   확인: "manual", 수동: "manual", 나중: "manual",
   바로: "now", 즉시: "now", 지금: "now",
   예약: "slot", 시간대: "slot",
+  고객: "review", 승인: "review", 사장님: "review",
 };
 
 export function parseCaption(caption = ""): StoreInfo {
@@ -244,7 +246,7 @@ async function processGroup(key: string) {
     await enqueueJob(job.id);
 
     const queue = getQueueSnapshot();
-    const ahead = queue.pending.indexOf(job.id) + (queue.running && queue.running !== job.id ? 1 : 0);
+    const ahead = Math.max(0, queue.pending.indexOf(job.id));
     const typeLabel = CONTENT_TYPES.find((type) => type.id === job.storeInfo?.contentType)?.label;
     const mode = storeInfo.publishMode;
     await sendText(
@@ -257,6 +259,8 @@ async function processGroup(key: string) {
           ? "완성되면 바로 인스타에 올릴게요."
           : mode === "slot"
             ? "완성되면 다음 게시 시간대에 예약할게요."
+            : mode === "review"
+              ? "완성되면 고객 확인 링크를 만들어 드릴게요."
             : "완성되면 미리보기를 보내드릴게요.",
       ].join("\n"),
     );
@@ -299,7 +303,11 @@ function publishButtons(job: Job): Button[][] {
       { text: "바로 게시", callback_data: `pub:${job.id}` },
       { text: "다음 시간대 예약", callback_data: `slot:${job.id}` },
     ],
-    [{ text: "본문 수정", callback_data: `edit:${job.id}` }],
+    [
+      { text: "본문 수정", callback_data: `edit:${job.id}` },
+      { text: "고객 확인 링크", callback_data: `review:${job.id}` },
+    ],
+    [{ text: "컷편집본 받기 (자막·음성 없음)", callback_data: `clean:${job.id}` }],
   ];
 }
 
@@ -316,6 +324,12 @@ function statusLine(job: Job) {
     case "error":
       return `⚠️ 게시 실패: ${info.error}`;
     default:
+      if (job.artifacts?.reelsCheck && !job.artifacts.reelsCheck.ok) {
+        return `⚠️ 릴스 규격에 맞지 않아 게시할 수 없어요: ${job.artifacts.reelsCheck.errors.join(", ")}`;
+      }
+      if (job.artifacts?.review) {
+        return `고객 확인 ${job.artifacts.review.status === "pending" ? "대기 중" : job.artifacts.review.status === "approved" ? "승인됨" : "수정 요청"}이에요.`;
+      }
       return "아래 본문을 확인하고 게시 방법을 골라주세요.";
   }
 }
@@ -385,13 +399,40 @@ async function handleCallback(query: TgCallback) {
       const updated = await getJob(job.id);
       if (updated) await sendText(chatId, statusLine(updated), publishButtons(updated));
     } else if (action === "slot") {
-      const info = await publish.scheduleJobPublish(job.id, publish.nextPublishSlot());
+      const info = await publish.scheduleJobPublish(
+        job.id,
+        publish.nextPublishSlot(Date.now(), job.artifacts?.instagramPublish?.accountId || job.storeInfo?.instagramAccountId),
+      );
       await answer("예약했어요");
       await sendText(chatId, `🕒 ${fmtTime(info?.scheduledAt)}에 게시 예약됐어요.`, publishButtons((await getJob(job.id))!));
     } else if (action === "unsched") {
       await publish.cancelScheduledPublish(job.id);
       await answer("예약을 취소했어요");
       await sendText(chatId, "예약을 취소했어요.", publishButtons((await getJob(job.id))!));
+    } else if (action === "review") {
+      const { createReview, reviewUrl } = await import("./review");
+      const review = await createReview(job.id);
+      const url = reviewUrl(review.token);
+      await answer("링크를 만들었어요");
+      await sendText(
+        chatId,
+        `사장님께 이 링크를 보내주세요. 승인하면 다음 시간대에 올라가요.\n${url}${url.startsWith("http") ? "" : "\n(.env.local에 PUBLIC_BASE_URL을 넣으면 전체 주소로 나와요)"}`,
+      );
+    } else if (action === "clean") {
+      await answer("보내는 중…");
+      const { ensureJobDirs } = await import("./local-paths");
+      const cleanPath = ensureJobDirs(job.id).overlaySourcePath;
+      if (!fs.existsSync(cleanPath)) {
+        await sendText(chatId, "컷편집본이 없어요. (보관 기간이 지나 삭제됐거나 자동 자막 모드 작업이에요)");
+      } else if (usingCloudApi() && fs.statSync(cleanPath).size > CLOUD_UPLOAD_LIMIT) {
+        await sendText(chatId, "컷편집본이 50MB를 넘어 텔레그램으로 보낼 수 없어요. 관리자 화면에서 받아주세요.");
+      } else {
+        const form = new FormData();
+        form.set("chat_id", String(chatId));
+        form.set("caption", "컷편집본 (자막·나레이션·워터마크 없음)");
+        form.set("document", new Blob([fs.readFileSync(cleanPath)], { type: "video/mp4" }), `${job.id}_컷편집본.mp4`);
+        await call("sendDocument", form);
+      }
     } else if (action === "edit") {
       bot.awaitingCaption.set(chatId, job.id);
       await answer("새 본문을 보내주세요");
@@ -442,8 +483,8 @@ async function handleMessage(message: TgMessage) {
     const queue = getQueueSnapshot();
     return void (await sendText(
       chatId,
-      queue.running
-        ? `만드는 중: ${queue.running.slice(0, 6)}\n대기: ${queue.pending.length}개`
+      queue.runningAll.length
+        ? `만드는 중: ${queue.runningAll.map((id) => id.slice(0, 6)).join(", ")}\n대기: ${queue.pending.length}개`
         : "지금 만드는 영상이 없어요.",
     ));
   }

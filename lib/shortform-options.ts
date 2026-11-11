@@ -169,4 +169,5 @@ export const PUBLISH_MODE_OPTIONS = [
   { id: "manual", label: "확인 후 직접 게시" },
   { id: "now", label: "완성되면 바로 게시" },
   { id: "slot", label: "다음 게시 시간대에 예약" },
+  { id: "review", label: "고객 확인 링크 → 승인되면 예약" },
 ] as const;

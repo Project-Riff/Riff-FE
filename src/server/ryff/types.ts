@@ -35,15 +35,41 @@ export interface StoreInfo {
   sfx?: string;
   /** 자동 자막(STT) 교정표. "잘못 인식된 말 => 고칠 말"을 한 줄에 하나씩. */
   subtitleCorrections?: string;
+  /** 매장 이름 (관리 화면 표시용, 일괄 업로드에서 입력) */
+  storeName?: string;
   /** 영업시간·휴무일. 본문의 "(영업 시간 및 휴무일)" 자리를 채운다. */
   businessHours?: string;
   /** 게시할 인스타 계정 ID (instagram-accounts 저장소). 비우면 기본 계정. */
   instagramAccountId?: string;
-  /** 영상 완성 후 처리: manual=사람이 확인 후 게시, now=즉시 게시, slot=다음 게시 시간대에 예약 */
+  /** 영상 완성 후 인스타 처리 방식 (PublishMode 참고) */
   publishMode?: PublishMode;
 }
 
-export type PublishMode = "manual" | "now" | "slot";
+/**
+ * manual=사람이 확인 후 게시, now=즉시 게시, slot=다음 게시 시간대에 예약,
+ * review=고객 확인 링크를 만들고, 고객이 승인하면 다음 시간대에 예약
+ */
+export type PublishMode = "manual" | "now" | "slot" | "review";
+
+export interface ReviewInfo {
+  token: string;
+  status: "pending" | "approved" | "changes_requested";
+  createdAt: number;
+  decidedAt?: number;
+  comment?: string;
+}
+
+export interface ReelsCheckResult {
+  ok: boolean;
+  errors: string[];
+  warnings: string[];
+  checkedAt: number;
+}
+
+export interface CleanupInfo {
+  intermediatesDeletedAt?: number;
+  finalDeletedAt?: number;
+}
 
 export interface Segment {
   start: number;
@@ -132,6 +158,11 @@ export interface JobArtifacts {
   menuName?: string;
   instagramCaption?: string;
   instagramPublish?: InstagramPublishInfo;
+  /** 고객 확인 링크 */
+  review?: ReviewInfo;
+  /** 인스타 릴스 규격 검사 결과 */
+  reelsCheck?: ReelsCheckResult;
+  cleanup?: CleanupInfo;
   sfxDiagnostics?: Array<{
     presetId: string;
     matchedKeyword: string;
@@ -162,6 +193,9 @@ export interface InstagramPublishInfo {
   mediaId?: string;
   permalink?: string;
   videoUrl?: string;
+  coverUrl?: string;
+  /** 인스타가 영상을 가져간 뒤 Blob 사본을 지운 시각 */
+  blobsDeletedAt?: number;
   /** 실제로 게시된 본문 (주소 자리 채운 뒤) */
   caption?: string;
   error?: string;

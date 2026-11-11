@@ -1,5 +1,6 @@
 import { listAccounts, updateAccount, type InstagramAccount } from "./instagram-accounts";
 import { graphRequest, graphVersion } from "./instagram-graph";
+import { notifyAdmin } from "./admin-notify";
 
 /**
  * 인스타 토큰 자동 갱신.
@@ -91,9 +92,14 @@ export async function refreshTokensIfNeeded() {
       refreshed += 1;
     } catch (error) {
       console.error(`[InstagramToken] ${account.name} 갱신 실패:`, error);
+      await notifyAdmin(
+        `인스타 토큰 갱신 실패: ${account.name}\n${error instanceof Error ? error.message : error}\n관리자 > 인스타 관리에서 토큰을 교체해주세요.`,
+        { key: `token-refresh:${account.id}`, dedupeMs: DAY },
+      );
     }
   }
 
+  await warnExpiringTokens();
   return refreshed;
 }
 
@@ -104,4 +110,19 @@ export async function verifyAccount(account: Pick<InstagramAccount, "accessToken
     params: { fields: "id,username" },
   });
   return res.username;
+}
+
+/** 갱신 후에도 7일 안에 만료되는 토큰이 있으면 알린다. (갱신할 방법이 없는 토큰 대비) */
+export async function warnExpiringTokens() {
+  for (const account of listAccounts().accounts) {
+    if (account.tokenExpiresAt === undefined) continue;
+    const daysLeft = Math.floor((account.tokenExpiresAt - Date.now()) / DAY);
+    if (daysLeft > 7) continue;
+    await notifyAdmin(
+      daysLeft < 0
+        ? `인스타 토큰이 만료됐어요: ${account.name}. 게시가 실패합니다. 토큰을 교체해주세요.`
+        : `인스타 토큰이 ${daysLeft}일 뒤 만료돼요: ${account.name}. 자동 갱신이 안 되고 있으니 토큰을 교체해주세요.`,
+      { key: `token-expiry:${account.id}`, dedupeMs: DAY },
+    );
+  }
 }

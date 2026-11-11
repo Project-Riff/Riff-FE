@@ -8,6 +8,10 @@ import { getContentAddress } from "@/lib/shortform-options";
 import { getAccount, hasAnyAccount, type InstagramAccount } from "./instagram-accounts";
 import { graphRequest } from "./instagram-graph";
 import type { InstagramInsights, InstagramPublishInfo, Job, PublishMode } from "./types";
+import { checkReels } from "./reels-check";
+import { getLearnedSlots, type Slot } from "./best-time";
+import { notifyAdmin } from "./admin-notify";
+import { createReview, isBlockedByReview, reviewUrl } from "./review";
 
 /**
  * 완성된 final.mp4를 인스타그램 릴스로 게시·예약한다.
@@ -33,10 +37,11 @@ export function defaultPublishMode(): PublishMode {
   const raw = process.env.INSTAGRAM_AUTO_PUBLISH?.trim().toLowerCase();
   if (raw === "true" || raw === "now") return "now";
   if (raw === "slot" || raw === "schedule") return "slot";
+  if (raw === "review") return "review";
   return "manual";
 }
 
-function publishSlots() {
+function defaultSlots(): Slot[] {
   const raw = process.env.INSTAGRAM_PUBLISH_SLOTS?.trim() || "12:00,18:30";
   return raw
     .split(",")
@@ -46,10 +51,15 @@ function publishSlots() {
     .sort((a, b) => a.hour * 60 + a.minute - (b.hour * 60 + b.minute));
 }
 
-/** 지금부터 최소 10분 뒤의 가장 가까운 게시 시간대 */
-export function nextPublishSlot(from = Date.now()) {
+/**
+ * 지금부터 최소 10분 뒤의 가장 가까운 게시 시간대.
+ * 계정에 성과가 충분히 쌓였으면 그 계정에서 반응이 좋았던 시간대를 쓴다.
+ */
+export function nextPublishSlot(from = Date.now(), accountId?: string, slotsOverride?: Slot[]) {
   const earliest = from + 10 * 60 * 1000;
-  const slots = publishSlots();
+  const resolvedAccountId = accountId ?? (slotsOverride ? undefined : getAccount()?.id);
+  const slots =
+    slotsOverride ?? getLearnedSlots(resolvedAccountId)?.slots ?? defaultSlots();
   if (slots.length === 0) return earliest;
 
   for (let dayOffset = 0; dayOffset < 3; dayOffset += 1) {
@@ -156,6 +166,12 @@ export async function publishJobToInstagram(
   try {
     const account = resolveAccount(job, options.accountId ?? existing?.accountId);
 
+    const check = await checkReels(finalPath);
+    await patchJob(jobId, { artifacts: { reelsCheck: check } });
+    if (!check.ok) {
+      throw new Error(`인스타 릴스 규격에 맞지 않아 게시하지 않았어요: ${check.errors.join(", ")}`);
+    }
+
     let caption = job.artifacts?.instagramCaption;
     if (!caption) {
       caption = await generateInstagramCaption(jobId).catch(() => "");
@@ -202,6 +218,7 @@ export async function publishJobToInstagram(
       status: "processing",
       containerId: container.id,
       videoUrl,
+      coverUrl,
       updatedAt: Date.now(),
     });
     await pushJobLog(jobId, logStage, logProgress, "인스타그램: 릴스 처리 대기 중");
@@ -303,11 +320,28 @@ export async function handleAutoPublish(jobId: string) {
   if (!job) return;
   const requested = job.storeInfo?.publishMode;
   const mode: PublishMode =
-    requested === "manual" || requested === "now" || requested === "slot" ? requested : defaultPublishMode();
+    requested === "manual" || requested === "now" || requested === "slot" || requested === "review"
+      ? requested
+      : defaultPublishMode();
+
+  // 수동 게시여도 규격 검사 결과는 화면에 보여주기 위해 미리 검사한다.
+  const finalPath = job.artifacts?.finalPath || ensureJobDirs(jobId).finalPath;
+  const check = fs.existsSync(finalPath) ? await checkReels(finalPath) : undefined;
+  if (check) await patchJob(jobId, { artifacts: { reelsCheck: check } });
+
   if (mode === "manual") return;
+
+  const title = job.analysis?.title || job.sourceName || job.id;
 
   if (!isInstagramConfigured()) {
     await pushJobLog(jobId, job.stage, job.progress, "인스타 계정 설정이 없어 자동 게시를 건너뜁니다.");
+    await notifyAdmin(`자동 게시 건너뜀 (인스타 계정/Blob 설정 없음): ${title}`, { key: "no-config", dedupeMs: 60 * 60 * 1000 });
+    return;
+  }
+
+  if (check && !check.ok) {
+    await pushJobLog(jobId, job.stage, job.progress, `릴스 규격 불일치로 자동 게시 중단: ${check.errors.join(", ")}`);
+    await notifyAdmin(`자동 게시 중단 — 릴스 규격 불일치: ${title}\n${check.errors.join("\n")}`);
     return;
   }
 
@@ -315,11 +349,18 @@ export async function handleAutoPublish(jobId: string) {
     if (mode === "now") {
       await patchJob(jobId, { stage: "rendering", progress: 99, message: "인스타그램 릴스 게시 중" });
       await publishJobToInstagram(jobId);
-    } else {
-      await scheduleJobPublish(jobId, nextPublishSlot());
+    } else if (mode === "slot") {
+      await scheduleJobPublish(jobId, nextPublishSlot(Date.now(), job.storeInfo?.instagramAccountId));
+    } else if (mode === "review") {
+      const review = await createReview(jobId);
+      const url = reviewUrl(review.token);
+      await notifyAdmin(
+        `고객 확인 링크가 만들어졌어요: ${title}\n${url.startsWith("http") ? url : `${url} (PUBLIC_BASE_URL을 설정하면 전체 주소로 나와요)`}\n고객이 승인하면 다음 게시 시간대에 올라가요.`,
+      );
     }
   } catch (error) {
     console.error("[InstagramPublish] auto publish failed:", error);
+    await notifyAdmin(`자동 게시 실패: ${title}\n${error instanceof Error ? error.message : error}`);
   }
 }
 
@@ -330,14 +371,28 @@ export async function publishDueScheduled() {
     return job.stage === "done" && info?.status === "scheduled" && (info.scheduledAt ?? 0) <= Date.now();
   });
 
+  let published = 0;
   for (const job of due) {
+    const title = job.analysis?.title || job.sourceName || job.id;
+
+    if (isBlockedByReview(job)) {
+      // 고객 승인 전이면 보류. 알림은 작업당 하루 한 번.
+      await notifyAdmin(
+        `예약 시간이 됐지만 고객 ${job.artifacts?.review?.status === "changes_requested" ? "수정 요청" : "승인 대기"} 중이라 게시를 보류했어요: ${title}`,
+        { key: `review-hold:${job.id}`, dedupeMs: 24 * 60 * 60 * 1000 },
+      );
+      continue;
+    }
+
     try {
       await publishJobToInstagram(job.id);
+      published += 1;
     } catch (error) {
       console.error(`[InstagramPublish] scheduled publish failed job=${job.id}:`, error);
+      await notifyAdmin(`예약 게시 실패: ${title}\n${error instanceof Error ? error.message : error}`);
     }
   }
-  return due.length;
+  return published;
 }
 
 // ---------------------------------------------------------------------------

@@ -54,7 +54,11 @@ export async function POST(
       } else if (action === "schedule") {
         await scheduleJobPublish(id, Number(body.scheduledAt), body.accountId);
       } else if (action === "slot") {
-        await scheduleJobPublish(id, nextPublishSlot(), body.accountId);
+        await scheduleJobPublish(
+          id,
+          nextPublishSlot(Date.now(), body.accountId || job.artifacts?.instagramPublish?.accountId || job.storeInfo?.instagramAccountId),
+          body.accountId,
+        );
       }
     }
 

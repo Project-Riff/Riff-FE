@@ -1,7 +1,9 @@
 "use client";
 
 import {
+  AlertTriangle,
   CalendarClock,
+  Link2,
   CheckCircle2,
   Clipboard,
   Instagram,
@@ -64,10 +66,13 @@ export default function InstagramPublishPanel({
   const [showPicker, setShowPicker] = useState(false);
   const [pickedTime, setPickedTime] = useState("");
   const pollRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [review, setReview] = useState(job.artifacts?.review);
+  const [reviewCopied, setReviewCopied] = useState(false);
 
   // 다른 작업으로 바뀌면 상태를 새로 잡는다.
   useEffect(() => {
     setInfo(job.artifacts?.instagramPublish);
+    setReview(job.artifacts?.review);
     setCaption(job.artifacts?.instagramCaption ?? "");
     setDraft(job.artifacts?.instagramCaption ?? "");
     setEditing(false);
@@ -82,8 +87,9 @@ export default function InstagramPublishPanel({
       setDraft(job.artifacts.instagramCaption);
     }
     if (job.artifacts?.instagramPublish) setInfo(job.artifacts.instagramPublish);
+    if (job.artifacts?.review) setReview(job.artifacts.review);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [job.artifacts?.instagramCaption, job.artifacts?.instagramPublish?.status]);
+  }, [job.artifacts?.instagramCaption, job.artifacts?.instagramPublish?.status, job.artifacts?.review?.status]);
 
   useEffect(() => {
     fetch("/api/admin/instagram", { cache: "no-store" })
@@ -101,6 +107,7 @@ export default function InstagramPublishPanel({
     if (!res.ok) return undefined;
     const data = (await res.json()) as JobResponse;
     setInfo(data.artifacts?.instagramPublish);
+    setReview(data.artifacts?.review);
     return data.artifacts?.instagramPublish;
   }, [job.id]);
 
@@ -134,6 +141,23 @@ export default function InstagramPublishPanel({
     }
   };
 
+  const reviewAction = async (method: "POST" | "DELETE") => {
+    setBusy(true);
+    setError("");
+    try {
+      const res = await fetch(`/api/jobs/${job.id}/review`, { method });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || "처리하지 못했어요.");
+      setReview(method === "POST" ? data.review : undefined);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "처리하지 못했어요.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const reviewLink = review ? `${window.location.origin}/review/${review.token}` : "";
+
   const saveCaption = async () => {
     setSaving(true);
     setError("");
@@ -155,10 +179,12 @@ export default function InstagramPublishPanel({
   };
 
   const status = info?.status;
+  const reelsCheck = job.artifacts?.reelsCheck;
   const published = status === "published";
   const inFlight = status === "uploading" || status === "processing";
   const jobDone = job.stage === "done";
-  const canPublish = jobDone && !published && !inFlight && !busy && !editing;
+  const canPublish =
+    jobDone && !published && !inFlight && !busy && !editing && reelsCheck?.ok !== false;
   const noAccount = overview !== null && overview.accounts.length === 0;
 
   const button =
@@ -241,6 +267,84 @@ export default function InstagramPublishPanel({
           </>
         )}
       </div>
+
+      {reelsCheck && (!reelsCheck.ok || reelsCheck.warnings.length > 0) && !published ? (
+        <div
+          className={[
+            "rounded-[12px] px-3 py-2 text-[11px] leading-4",
+            reelsCheck.ok ? "bg-[#fffaf0] text-[#8a6a1a]" : "bg-[#fff4f4] text-red-600",
+          ].join(" ")}
+        >
+          <p className="mb-0.5 inline-flex items-center gap-1 font-medium">
+            <AlertTriangle className="h-3.5 w-3.5" />
+            {reelsCheck.ok ? "릴스 규격 참고" : "릴스 규격에 맞지 않아 게시할 수 없어요"}
+          </p>
+          {[...reelsCheck.errors, ...reelsCheck.warnings].map((line) => (
+            <p key={line}>· {line}</p>
+          ))}
+        </div>
+      ) : null}
+
+      {jobDone && !published ? (
+        review ? (
+          <div className="rounded-[12px] border border-[#ededed] px-3 py-2 text-[12px]">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-medium">
+                고객 확인 ·{" "}
+                {review.status === "pending"
+                  ? "승인 대기"
+                  : review.status === "approved"
+                    ? "승인됨"
+                    : "수정 요청"}
+              </span>
+              <div className="flex gap-2 text-[11px]">
+                <button
+                  type="button"
+                  onClick={async () => {
+                    try {
+                      await navigator.clipboard.writeText(reviewLink);
+                      setReviewCopied(true);
+                      setTimeout(() => setReviewCopied(false), 1600);
+                    } catch {}
+                  }}
+                  className="underline"
+                >
+                  {reviewCopied ? "복사됨" : "링크 복사"}
+                </button>
+                {review.status !== "approved" ? (
+                  <button type="button" disabled={busy} onClick={() => reviewAction("DELETE")} className="text-[#999] underline">
+                    취소
+                  </button>
+                ) : null}
+              </div>
+            </div>
+            {review.status === "changes_requested" ? (
+              <>
+                <p className="mt-1 whitespace-pre-wrap text-[#a24a12]">“{review.comment}”</p>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => reviewAction("POST")}
+                  className="mt-1.5 text-[11px] underline"
+                >
+                  고친 뒤 다시 확인 요청
+                </button>
+              </>
+            ) : review.status === "pending" ? (
+              <p className="mt-0.5 text-[11px] text-[#999]">승인 전에는 예약 시간이 와도 올라가지 않아요.</p>
+            ) : null}
+          </div>
+        ) : (
+          <button
+            type="button"
+            disabled={busy || inFlight || editing}
+            onClick={() => reviewAction("POST")}
+            className={`${button} w-full border border-[#ededed] text-[#111]`}
+          >
+            <Link2 className="h-3.5 w-3.5" /> 고객 확인 링크 만들기
+          </button>
+        )
+      ) : null}
 
       {overview && overview.accounts.length > 1 && !published ? (
         <select

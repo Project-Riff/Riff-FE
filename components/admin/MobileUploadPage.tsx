@@ -317,6 +317,27 @@ export default function MobileUploadPage() {
           />
         ) : null}
 
+        {done && job?.artifacts?.finalUrl && !job.artifacts.cleanup?.finalDeletedAt ? (
+          <div className="grid grid-cols-2 gap-2">
+            <a
+              href={job.artifacts.finalUrl}
+              download="완성본.mp4"
+              className="inline-flex h-10 items-center justify-center rounded-full bg-[#111] text-[13px] text-white"
+            >
+              완성본 받기
+            </a>
+            {job.artifacts.bodyUrl ? (
+              <a
+                href={job.artifacts.bodyUrl}
+                download="컷편집본.mp4"
+                className="inline-flex h-10 items-center justify-center rounded-full border border-[#ededed] text-[13px]"
+              >
+                컷편집본 (자막·음성 없음)
+              </a>
+            ) : null}
+          </div>
+        ) : null}
+
         {done && job ? (
           <section className="rounded-[16px] border border-[#f0f0f0] p-3">
             <h2 className="mb-2 text-[14px] font-medium">인스타 본문 · 게시</h2>
