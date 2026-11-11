@@ -1,0 +1,25 @@
+{
+  "name": "Ryff 릴스 업로드",
+  "short_name": "Ryff 업로드",
+  "description": "찍은 영상을 올리면 인스타 릴스로 만들어 드려요.",
+  "id": "/admin/m",
+  "start_url": "/admin/m",
+  "scope": "/admin/",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#ff7a2f",
+  "icons": [
+    { "src": "/admin-icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/admin-icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" }
+  ],
+  "share_target": {
+    "action": "/admin/m/share",
+    "method": "POST",
+    "enctype": "multipart/form-data",
+    "params": {
+      "title": "title",
+      "text": "text",
+      "files": [{ "name": "videos", "accept": ["video/*"] }]
+    }
+  }
+}

@@ -8,6 +8,8 @@ import {
   ChevronRight,
   Film,
   Home,
+  Instagram,
+  Smartphone,
 } from "lucide-react";
 import { ReactNode, useState } from "react";
 
@@ -21,6 +23,16 @@ const adminLinks = [
     href: "/admin/shortform-studio",
     label: "숏폼 제작",
     icon: Film,
+  },
+  {
+    href: "/admin/m",
+    label: "폰으로 올리기",
+    icon: Smartphone,
+  },
+  {
+    href: "/admin/instagram",
+    label: "인스타 관리",
+    icon: Instagram,
   },
 ];
 

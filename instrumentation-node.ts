@@ -11,6 +11,14 @@ export async function startServerTasks() {
     console.error("[startup] 중단 작업 정리 실패:", error);
   }
 
+  // 텔레그램 봇은 대기열의 완료 알림을 받아야 하므로 대기열 복구보다 먼저 켠다.
+  try {
+    const { startTelegramBot } = await import("./src/server/ryff/telegram-bot");
+    startTelegramBot();
+  } catch (error) {
+    console.error("[startup] 텔레그램 봇 시작 실패:", error);
+  }
+
   try {
     const { restoreQueue } = await import("./src/server/ryff/job-queue");
     const count = await restoreQueue();

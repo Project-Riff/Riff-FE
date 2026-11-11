@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ArrowRight, Film } from "lucide-react";
+import { ArrowRight, Film, Instagram, Smartphone } from "lucide-react";
 
 const adminMenus = [
   {
@@ -8,6 +8,20 @@ const adminMenus = [
     desc: "영상 넣고 바로 만들기",
     image: "/card1.jpg",
     icon: Film,
+  },
+  {
+    href: "/admin/m",
+    title: "폰으로 올리기",
+    desc: "찍은 영상 바로 릴스로",
+    image: "/card2.jpg",
+    icon: Smartphone,
+  },
+  {
+    href: "/admin/instagram",
+    title: "인스타 관리",
+    desc: "계정·예약·성과",
+    image: "/card3.jpg",
+    icon: Instagram,
   },
 ];
 
