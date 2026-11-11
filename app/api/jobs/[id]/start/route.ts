@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
-import { getJob, pushJobLog } from "@/src/server/ryff/job-store";
-import { runRealPipeline } from "@/src/server/ryff/pipeline";
+import { getJob } from "@/src/server/ryff/job-store";
+import { enqueueJob } from "@/src/server/ryff/job-queue";
 
 export async function POST(
   _request: Request,
@@ -13,17 +13,8 @@ export async function POST(
     return NextResponse.json({ error: "job not found" }, { status: 404 });
   }
 
-  await pushJobLog(id, "uploaded", 7, "파이프라인 시작");
-
-  void runRealPipeline(id)
-    .catch(async (error) => {
-      await pushJobLog(
-        id,
-        "error",
-        job.progress,
-        error instanceof Error ? error.message : "pipeline error",
-      );
-    });
+  // 바로 돌리지 않고 대기열에 넣는다. 렌더링은 한 번에 하나씩 처리된다.
+  await enqueueJob(id);
 
   return NextResponse.json({ ok: true });
 }

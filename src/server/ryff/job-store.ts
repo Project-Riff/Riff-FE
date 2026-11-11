@@ -255,3 +255,26 @@ export async function markInterruptedJobs() {
 
   return count;
 }
+
+/** 디스크에 저장된 모든 작업의 상태(로그 제외). 메모리 캐시에 없는 예전 작업까지 읽는다. */
+export function listJobsFromDisk(): Job[] {
+  const storageRoot = path.join(process.cwd(), "storage", "jobs");
+
+  if (!fs.existsSync(storageRoot)) return [];
+
+  const result: Job[] = [];
+
+  for (const id of fs.readdirSync(storageRoot)) {
+    const statusPath = path.join(storageRoot, id, "status.json");
+
+    if (!fs.existsSync(statusPath)) continue;
+
+    try {
+      result.push(normalizeJob(JSON.parse(fs.readFileSync(statusPath, "utf-8")) as Job));
+    } catch (error) {
+      console.error(`[job-store] status 읽기 실패 job=${id}:`, error);
+    }
+  }
+
+  return result.sort((a, b) => b.createdAt - a.createdAt);
+}
