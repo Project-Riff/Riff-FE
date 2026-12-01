@@ -6,29 +6,23 @@ import {
   ArrowUpRight,
   ChevronLeft,
   ChevronRight,
-  Film,
-  Home,
   Instagram,
-  Layers,
+  SlidersHorizontal,
   Smartphone,
+  Zap,
 } from "lucide-react";
 import { ReactNode, useState } from "react";
 
 const adminLinks = [
   {
     href: "/admin",
-    label: "홈",
-    icon: Home,
+    label: "빠르게 만들기",
+    icon: Zap,
   },
   {
     href: "/admin/shortform-studio",
-    label: "숏폼 제작",
-    icon: Film,
-  },
-  {
-    href: "/admin/batch",
-    label: "여러 가게 한 번에",
-    icon: Layers,
+    label: "세세하게 만들기",
+    icon: SlidersHorizontal,
   },
   {
     href: "/admin/m",

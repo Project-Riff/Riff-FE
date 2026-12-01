@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { ChevronDown, Download, Film, Loader2, RotateCcw, Sparkles, Store, Upload, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { PUBLISH_MODE_OPTIONS, getContentType } from "@/lib/shortform-options";
@@ -363,9 +364,16 @@ export default function BatchUploadPage() {
   return (
     <main className="mx-auto grid w-full max-w-[860px] grid-cols-1 gap-4 px-4 py-5 text-[#111] md:px-7">
       <div>
-        <h1 className="font-[var(--font-serif)] text-[24px] tracking-[-0.02em]">여러 가게 한 번에</h1>
+        <h1 className="font-[var(--font-serif)] text-[24px] tracking-[-0.02em]">빠르게 만들기</h1>
         <p className="mt-1 text-[13px] text-[#777]">
-          여러 가게에서 찍은 영상을 길든 짧든 섞어서 전부 넣으세요. AI가 영상을 보고 몇 곳인지 알아서 나눠서 가게마다 릴스를 하나씩 만들어요.
+          영상을 몇 개든 그냥 전부 넣으세요. 가게가 여러 곳 섞여 있어도 AI가 알아서 나눠서 가게마다 릴스를 하나씩 완성해요.
+        </p>
+        <p className="mt-1 text-[12px] text-[#999]">
+          자막·썸네일·소리 같은 걸 처음부터 직접 정하고 싶으면{" "}
+          <Link href="/admin/shortform-studio" className="text-[#ff7a2f] underline underline-offset-2">
+            세세하게 만들기
+          </Link>
+          로 가세요.
         </p>
       </div>
 
