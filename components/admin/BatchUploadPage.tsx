@@ -80,7 +80,7 @@ function JobCard({ entry, job }: { entry: BatchJob; job?: JobResponse }) {
         )}
         <div className="min-w-0 flex-1">
           <p className="truncate text-[14px] font-medium">{entry.name}</p>
-          <p className="truncate text-[12px] text-[#777]">
+          <p className={failed ? "line-clamp-3 break-words text-[12px] text-red-500" : "truncate text-[12px] text-[#777]"} title={failed ? job?.error || job?.message : undefined}>
             {done ? job?.analysis?.title || "완성" : failed ? job?.error || job?.message : `${STAGE_LABELS[stage] ?? stage} · ${job?.message ?? ""}`}
           </p>
           {!done && !failed ? (
@@ -212,9 +212,9 @@ function BatchView({ batchId, onRemove }: { batchId: string; onRemove: () => voi
   const doneCount = groups.filter((group) => group.jobId && jobs[group.jobId]?.stage === "done").length;
 
   return (
-    <section className="grid gap-2 rounded-[18px] bg-[#fafafa] p-3">
+    <section className="grid min-w-0 grid-cols-1 gap-2 rounded-[18px] bg-[#fafafa] p-3">
       <div className="flex items-start justify-between gap-2 px-1">
-        <div>
+        <div className="min-w-0">
           <p className="text-[14px] font-medium">
             {batch.stage === "classifying"
               ? `영상 ${batch.files.length}개를 보고 가게별로 나누는 중…`
@@ -224,7 +224,7 @@ function BatchView({ batchId, onRemove }: { batchId: string; onRemove: () => voi
                   ? `영상 올리는 중 (${batch.files.length}개 받음)`
                   : `영상 ${batch.files.length}개 → ${groups.length}곳 · 완성 ${doneCount}/${groups.length}`}
           </p>
-          <p className="text-[11px] text-[#999]">
+          <p className="break-words text-[11px] text-[#999]">
             {new Date(batch.createdAt).toLocaleString("ko-KR")}
             {batch.method === "ai" ? " · AI가 영상 내용으로 분류" : batch.method === "metadata" ? " · 촬영 위치·시간으로 분류" : ""}
             {batch.stage === "error" && groups.length ? ` · ${batch.error}` : ""}
@@ -237,7 +237,7 @@ function BatchView({ batchId, onRemove }: { batchId: string; onRemove: () => voi
 
       {batch.stage === "error" && groups.length === 0 ? (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-[14px] bg-[#fff4f4] px-3 py-3 text-[12px] text-red-600">
-          <span>{batch.error}</span>
+          <span className="min-w-0 break-words">{batch.error}</span>
           <button
             type="button"
             onClick={async () => {
@@ -258,7 +258,7 @@ function BatchView({ batchId, onRemove }: { batchId: string; onRemove: () => voi
       ) : null}
 
       {groups.map((group) => (
-        <div key={group.jobId ?? group.name} className="grid gap-1">
+        <div key={group.jobId ?? group.name} className="grid min-w-0 grid-cols-1 gap-1">
           <div className="flex flex-wrap items-center gap-1.5 px-1 text-[11px] text-[#777]">
             <Store className="h-3.5 w-3.5 text-[#ff7a2f]" />
             <span className="font-medium text-[#111]">{group.name}</span>
@@ -361,7 +361,7 @@ export default function BatchUploadPage() {
     "h-10 w-full rounded-[12px] border border-[#ededed] bg-white px-3 text-[14px] text-[#111] outline-none focus:border-[#ffcfb0]";
 
   return (
-    <main className="mx-auto grid w-full max-w-[860px] gap-4 px-4 py-5 text-[#111] md:px-7">
+    <main className="mx-auto grid w-full max-w-[860px] grid-cols-1 gap-4 px-4 py-5 text-[#111] md:px-7">
       <div>
         <h1 className="font-[var(--font-serif)] text-[24px] tracking-[-0.02em]">여러 가게 한 번에</h1>
         <p className="mt-1 text-[13px] text-[#777]">
