@@ -99,6 +99,10 @@ cloudflared tunnel run --url http://localhost:4000 ryff   # 상시 실행은: su
 ### 환경변수 모음 (`.env.local`)
 
 ```
+# AI (Gemini)
+GEMINI_API_KEY=
+GEMINI_MODEL=                    # 선택: 기본 gemini-flash-latest (모델이 막히면 여기서 교체)
+
 # 인스타
 INSTAGRAM_ACCESS_TOKEN=          # 선택: 첫 실행 때 기본 계정으로 등록
 INSTAGRAM_USER_ID=

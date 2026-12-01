@@ -1,3 +1,4 @@
+import { geminiModel } from "./gemini-model";
 import { GoogleGenAI } from "@google/genai";
 import fs from "fs";
 import path from "path";
@@ -94,7 +95,7 @@ async function generateContentWithRetry(
   for (let attempt = 0; attempt <= unavailableBackoffMs.length; attempt += 1) {
     try {
       return await ai.models.generateContent({
-        model: "gemini-2.5-flash",
+        model: geminiModel(),
         contents,
       });
     } catch (error) {

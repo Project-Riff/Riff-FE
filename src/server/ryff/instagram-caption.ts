@@ -1,3 +1,4 @@
+import { geminiModel } from "./gemini-model";
 import { GoogleGenAI } from "@google/genai";
 import { getJob, patchJob, pushJobLog } from "./job-store";
 import { getContentAddress, getContentType } from "@/lib/shortform-options";
@@ -119,7 +120,7 @@ ${topCaptions
 
   try {
     const response = await ai.models.generateContent({
-      model: "gemini-2.5-flash",
+      model: geminiModel(),
       contents: [{ text: promptText + feedbackBlock }],
     });
 

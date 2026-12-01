@@ -1,3 +1,4 @@
+import { geminiModel } from "./gemini-model";
 import fs from "fs";
 import path from "path";
 import { spawn } from "child_process";
@@ -269,7 +270,7 @@ Return the result strictly conforming to the requested JSON schema.
     };
 
     const response = await ai.models.generateContent({
-      model: "gemini-2.5-flash",
+      model: geminiModel(),
       contents: [...parts, { text: promptText }],
       config: {
         responseMimeType: "application/json",
